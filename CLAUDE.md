@@ -9,6 +9,14 @@ Record of the 2015-03-22 information session (說明會) about 政大信望愛�
 - Not transcribed: 00:00:00–01:38:27 and 01:51:37–02:41:20 (marked 未處理 in `大綱 - timeline`).
 - Site: https://sansword.io/nccu_fhl_home_2015/ shows a "coming soon" page (`noindex`) with 傳道書 12:14.
 
+## Review workflow
+
+- A full auto-generated draft (Whisper text, pyannote speakers) covers the whole recording. It is unreviewed, including the segment transcribed earlier.
+- `tools/review.sh` opens the local review tool. Drafts and edits live in `_work/` (git-ignored, only on the owner's Mac); never commit them or edit `_work/review/full.review.json` while the tool is running.
+- Only the owner changes a line's status. The tool's Publish button writes reviewed, in-progress and unsure lines to `listen/transcript.json` (the last two marked, shown as 校對中 / 不確定); unreviewed lines are never published. Don't write that file any other way.
+- `listen/` is the public read-only page. Share links look like `https://sansword.io/nccu_fhl_home_2015/listen/?t=1:15:57-1:16:05`; keep that format and path working.
+- Tests: `python3 tools/test_review_transcript.py`.
+
 ## Do not move or rename
 
 - `成果片段/01_38_28-01_51_36-黃文楷提問與回應/sansword_q_a.m4a` — a gist (2015_03_22 政大團契之家後續處置之說明會) links to it at `https://sansword.io/nccu_fhl_home_2015/成果片段/01_38_28-01_51_36-黃文楷提問與回應/sansword_q_a.m4a`.

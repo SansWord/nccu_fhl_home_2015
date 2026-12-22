@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>聽錄音 - 政大信望愛之家說明會</title>
+<meta name="robots" content="noindex">
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; font: 17px/1.7 -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Segoe UI", sans-serif; background: #faf9f7; color: #2a2a2a; }
+  main { max-width: 42rem; margin: 0 auto; padding: 1.5rem 1.25rem 6rem; }
+  h1 { font-size: 1.2rem; font-weight: 600; margin: 0 0 1rem; line-height: 1.5; }
+  h2 { font-size: 1.05rem; margin: 2rem 0 .5rem; }
+  p { margin: .25rem 0; }
+  .soft { color: #6b6560; font-size: .95rem; }
+  #clip { border: 1px solid #d9d3c7; border-radius: 10px; background: #fff; padding: 1.1rem 1.25rem; margin-bottom: 1rem; }
+  #clip.now { border-color: #8a5a14; box-shadow: 0 0 0 2px #8a5a14; }
+  #when { font-size: 1.35rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+  button { font: inherit; color: inherit; background: #fff; border: 1px solid #cfc8ba; border-radius: 8px; padding: .4rem .9rem; min-height: 44px; cursor: pointer; }
+  button:hover { border-color: #8a5a14; }
+  :focus-visible { outline: 2px solid #8a5a14; outline-offset: 2px; }
+  #play { background: #6f460c; border-color: #6f460c; color: #fff; }
+  .bar { display: flex; flex-wrap: wrap; gap: .5rem; margin: .8rem 0 .4rem; }
+  .player { position: sticky; top: 0; background: #faf9f7; padding: .5rem 0; border-bottom: 1px solid #e4dfd4; z-index: 1; }
+  audio { width: 100%; display: block; }
+  .who { font-weight: 600; margin: 1.1rem 0 .1rem; }
+  .line { display: grid; grid-template-columns: 5rem 1fr; gap: .5rem; padding: .1rem .4rem; border-radius: 6px; }
+  .line button { border: 0; background: none; padding: 0; min-height: 0; text-align: left; color: #6b6560; font-size: .85rem; font-variant-numeric: tabular-nums; text-decoration: underline; text-underline-offset: 3px; }
+  .line.hit { background: #f4e7cf; }
+  .line.on { box-shadow: inset 3px 0 #8a5a14; }
+  .tag { font-size: .78rem; color: #7a4d0c; border: 1px solid #d9b77e; border-radius: 999px; padding: 0 .5rem; margin-left: .5rem; white-space: nowrap; }
+  .skip { color: #6b6560; font-size: .9rem; border-top: 1px dashed #d9d3c7; margin: 1.2rem 0; padding-top: .3rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>政大信望愛之家說明會錄音（2015-03-22）</h1>
+  <section id="clip" hidden aria-label="分享的片段">
+    <p id="when"></p>
+    <p id="state">請聽這一段，告訴分享給你的人：是誰在說話？</p>
+    <div class="bar"><button id="play">播放這一段</button><button id="wide">連同前後 15 秒一起聽</button></div>
+    <p class="soft" id="note"></p>
+  </section>
+  <div class="player">
+    <audio id="au" src="../raw_audio_files/total.m4a" controls preload="metadata"></audio>
+    <div class="bar"><button id="back">倒退 10 秒</button><button id="fwd">前進 10 秒</button><button id="link">複製目前時間的連結</button></div>
+    <p class="soft" id="msg" role="status"></p>
+  </div>
+  <h2>逐字稿</h2>
+  <p class="soft" id="info">載入中…</p>
+  <div id="text"></div>
+</main>
+<script>
+const $ = i => document.getElementById(i), au = $('au');
+const fmt = s => { s = Math.floor(s); return `${s / 3600 | 0}:${String((s / 60 | 0) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+const parse = s => /^\d+(:\d{1,2}){0,2}(\.\d+)?$/.test(s) ? s.split(':').reduce((a, x) => a * 60 + Number(x), 0) : NaN;
+// ?t=1:15:57 or ?t=1:15:57-1:16:05
+const [a, b] = (new URLSearchParams(location.search).get('t') || '').split('-').map(parse);
+const clip = a >= 0 ? { start: a, end: b > a ? b : a + 10 } : null;
+let stopAt = null, rows = [], on = null;
+
+function playFrom(s, e) {
+  stopAt = e;
+  const run = () => { au.currentTime = Math.max(0, s); $('msg').textContent = ''; au.play().catch(e => { if (e.name !== 'AbortError') $('msg').textContent = '無法播放，請重新整理頁面再試一次。'; }); };
+  if (au.readyState) run(); else { au.addEventListener('loadedmetadata', run, { once: true }); au.load(); }
+}
+if (clip) {
+  $('clip').hidden = false;
+  $('when').textContent = `${fmt(clip.start)} – ${fmt(clip.end)}`;
+  $('play').onclick = () => playFrom(clip.start, clip.end);
+  $('wide').onclick = () => playFrom(clip.start - 15, clip.end + 15);
+  au.addEventListener('loadedmetadata', () => { if (!au.currentTime) au.currentTime = clip.start; }, { once: true });
+}
+$('back').onclick = () => { stopAt = null; au.currentTime = Math.max(0, au.currentTime - 10); };
+$('fwd').onclick = () => { stopAt = null; au.currentTime += 10; };
+$('link').onclick = async () => {
+  const u = `${location.origin}${location.pathname}?t=${fmt(au.currentTime)}`;
+  $('msg').textContent = u;
+  try { await navigator.clipboard.writeText(u); $('msg').textContent = `已複製 ${fmt(au.currentTime)} 的連結`; }
+  catch { /* the link stays visible to copy by hand */ }
+};
+au.addEventListener('error', () => { $('msg').textContent = '錄音載入失敗，請檢查網路後重新整理頁面。'; });
+function tick() {
+  const t = au.currentTime;
+  if (stopAt !== null && t >= stopAt) { stopAt = null; au.pause(); }
+  if (clip) {
+    const now = !au.paused && t >= clip.start && t < clip.end;
+    if ($('clip').classList.toggle('now', now) !== tick.now) { tick.now = now; $('state').textContent = now ? '現在播放的就是這一段' : '請聽這一段，告訴分享給你的人：是誰在說話？'; }
+  }
+  const r = au.paused ? on : rows.find(r => t >= r.l.start && t < r.l.end);
+  if (r !== on) { on?.e.classList.remove('on'); r?.e.classList.add('on'); on = r; }
+}
+setInterval(tick, 100); // keeps the stop point working in a background tab
+
+function draw(lines) {
+  const box = $('text'); let who = null, end = 0;
+  for (const l of lines) {
+    if (l.start - end > 10) { const p = document.createElement('p'); p.className = 'skip'; p.textContent = `${fmt(end)} – ${fmt(l.start)} 尚未校對`; box.append(p); who = null; }
+    if (l.speaker !== who) { const p = document.createElement('p'); p.className = 'who'; p.textContent = (l.speaker || '（說話者待確認）') + '：'; box.append(p); who = l.speaker; }
+    const e = document.createElement('div'), t = document.createElement('button'), x = document.createElement('span');
+    e.className = 'line'; t.textContent = fmt(l.start); t.setAttribute('aria-label', `從 ${fmt(l.start)} 播放`); t.onclick = () => playFrom(l.start, null); x.textContent = l.text;
+    const tag = { inprogress: '校對中', unsure: '不確定' }[l.status];
+    if (tag) { const g = document.createElement('span'); g.className = 'tag'; g.textContent = tag; x.append(g); }
+    e.append(t, x); box.append(e); rows.push({ l, e });
+    if (clip && l.start < clip.end && l.end > clip.start) e.classList.add('hit');
+    end = Math.max(end, l.end);
+  }
+}
+fetch('transcript.json', { cache: 'no-cache' }).then(r => { if (!r.ok) throw 0; return r.json(); }).then(d => {
+  $('info').textContent = d.lines.length ? '這裡只列出校對過或校對中的部分，標示「校對中」或「不確定」的句子可能還會修改。點時間可以從那裡開始聽。' : '逐字稿還在校對，目前可以先聽錄音。';
+  draw(d.lines);
+  if (clip && !document.querySelector('.hit')) $('note').textContent = '這一段的逐字稿還沒開始校對，請直接聽錄音。';
+}).catch(() => { $('info').textContent = '逐字稿載入失敗，仍然可以聽錄音。'; });
+</script>
+</body>
+</html>
