@@ -5,13 +5,14 @@
 
 TRANSCRIPT is Whisper JSON ({"segments": [...]}) or .srt, and is never modified.
 Edits autosave to the state file (default: TRANSCRIPT with .review.json), which is
-reopened on the next run. Export writes .txt and .srt next to the state file.
+reopened on the next run. The page also keeps unsaved edits in the browser until they are
+on disk, so they survive a stopped server or a closed tab. Export writes .txt and .srt next to the state file.
 
 --publish-to FILE adds a Publish button, which writes all lines except unreviewed ones to FILE,
-and the unreviewed ones, without speakers, to draft.json beside it (shown only for shared links).
+and the unreviewed ones, without speakers, to draft.json beside it (shown only around the playback time).
 --share-url URL adds a Copy link button, which makes URL?t=START-END links.
 """
-import argparse, json, mimetypes, os, re, shutil, sys, threading, time, webbrowser
+import argparse, fcntl, hashlib, json, mimetypes, os, re, shutil, sys, threading, time, webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -169,6 +170,12 @@ class Store:
             self.state = new
             return new["rev"]
 
+    def rescue(self, data):
+        """Keep edits that could not be merged cleanly, for a person to look at."""
+        p = self.path.parent / f"rescued-{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 1000000:06}.json"
+        p.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        return {"file": str(p)}
+
     def publish(self, target):
         with self.lock:
             data, rest = official(self.state["lines"]), unreviewed(self.state["lines"])
@@ -219,6 +226,9 @@ def parse_range(header, size):
 
 
 def make_handler(store, audio, publish_to=None, share_url=None):
+    key = hashlib.sha256(str(store.path.resolve()).encode()).hexdigest()[:12]
+    app = hashlib.sha256(PAGE.encode()).hexdigest()[:12]
+
     class H(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -248,7 +258,9 @@ def make_handler(store, audio, publish_to=None, share_url=None):
             if self.path == "/":
                 return self._send(200, PAGE.encode(), "text/html; charset=utf-8")
             if self.path == "/data":
-                return self._send(200, {**store.state, "share": share_url, "canPublish": bool(publish_to)})
+                return self._send(200, {**store.state, "key": key, "app": app, "share": share_url, "canPublish": bool(publish_to)})
+            if self.path == "/ping":
+                return self._send(200, {"rev": store.state["rev"], "key": key, "app": app})
             if self.path == "/audio":
                 return self._audio()
             self._send(404, {"error": "not found"})
@@ -285,6 +297,8 @@ def make_handler(store, audio, publish_to=None, share_url=None):
                 if self.path == "/save":
                     d = json.loads(body)
                     return self._send(200, {"rev": store.save(d["rev"], d["lines"], d["speakers"])})
+                if self.path == "/rescue":
+                    return self._send(200, store.rescue(json.loads(body)))
                 if self.path == "/publish" and publish_to:
                     return self._send(200, store.publish(publish_to))
                 if self.path == "/export":
@@ -311,6 +325,7 @@ header{grid-column:1/3;background:var(--panel);border-bottom:1px solid var(--lin
 .bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}audio{flex:1;min-width:280px;height:36px}
 button,select,input{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:3px 10px}
 button{cursor:pointer}button:hover{border-color:var(--acc)}:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+#warn{background:light-dark(#b3261e,#8c1d18);color:#fff;border-radius:6px;padding:8px 12px;font-weight:600}#warn[hidden]{display:none}#warn.info{background:light-dark(#1f5fbf,#24508f)}#warn button{margin-left:10px;color:light-dark(#1d1f22,#e8e8e6)}
 progress{width:160px;accent-color:var(--ok)}#save{margin-left:auto;color:var(--mute)}#save.err{color:var(--bad);font-weight:600}
 #list{overflow:auto;padding:8px 16px 50vh;position:relative}
 .row{display:grid;grid-template-columns:74px 92px 1fr 104px;gap:10px;align-items:start;padding:5px 8px;border-radius:6px;border-left:3px solid transparent;content-visibility:auto;contain-intrinsic-size:auto 36px}
@@ -325,7 +340,7 @@ aside{border-left:1px solid var(--line);background:var(--panel);padding:12px 14p
 kbd{font:12px ui-monospace,monospace;border:1px solid var(--line);border-radius:4px;padding:0 5px}dl{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:0;font-size:13px}dd{margin:0}
 .acts{display:flex;flex-wrap:wrap;gap:5px}.acts button{font-size:13px;padding:2px 8px}#msg{font-size:13px;overflow-wrap:anywhere}#empty{color:var(--mute);padding:20px}
 </style></head><body>
-<header><div class="bar"><audio id="au" src="/audio" controls preload="metadata"></audio>
+<header><div id="warn" role="alert" hidden></div><div class="bar"><audio id="au" src="/audio" controls preload="metadata"></audio>
 <label>Speed <select id="rate"><option>0.5<option>0.75<option selected>1<option>1.25<option>1.5<option>2</select></label>
 <label title="Play on without pausing after each line"><input type="checkbox" id="keep"> Keep playing (<kbd>C</kbd>)</label></div>
 <div class="bar"><progress id="pg" value="0" max="1" aria-label="Lines reviewed"></progress><span id="cnt"></span>
@@ -347,7 +362,7 @@ kbd{font:12px ui-monospace,monospace;border:1px solid var(--line);border-radius:
 <p class="hint">While typing, hold <kbd>Option</kbd> with any of these keys except Delete.</p></aside>
 <script>
 const $=i=>document.getElementById(i),au=$('au'),list=$('list');
-let S,rev,sel=0,anchor=0,editing=false,undo=[],els=new Map(),dirty=0,saving=false,blocked=false,timer,playing=-1,share=null,stopAt=null,renaming=null,typed;
+let S,rev,sel=0,anchor=0,editing=false,undo=[],els=new Map(),base,skey,app,jkey,offline=false,saving=false,timer,playing=-1,share=null,stopAt=null,renaming=null,typed;
 const LABEL={unreviewed:'Unreviewed',inprogress:'In progress',reviewed:'Reviewed',unsure:'Unsure'};
 const fmt=s=>{s=Math.floor(s);return `${s/3600|0}:${String((s/60|0)%60).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`};
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
@@ -360,16 +375,70 @@ function say(t){$('msg').textContent=t}
 function status(t,err){$('save').textContent=t;$('save').classList.toggle('err',!!err)}
 
 function commit(lines,speakers=S.speakers){undo.push({lines:S.lines,speakers:S.speakers,sel});if(undo.length>300)undo.shift();S={...S,lines,speakers};changed()}
-function changed(){dirty++;status('Unsaved…');clearTimeout(timer);timer=setTimeout(save,600);render()}
+function changed(){journal();status('Saving…');clearTimeout(timer);timer=setTimeout(save,600);render()}
 function patch(i,p){const a=S.lines.slice();a[i]={...a[i],...p};if('text' in p)a[i]=settle(a[i]);commit(a)}
-async function save(){if(saving||blocked||!dirty)return;saving=true;const n=dirty;let retry=0;
- try{const r=await fetch('/save',{method:'POST',headers:{'X-Review':'1','Content-Type':'application/json'},body:JSON.stringify({rev,lines:S.lines,speakers:S.speakers})});
-  if(r.status===409){blocked=true;status('Not saved: this review was changed in another tab. Reload this page.',1)}
-  else if(!r.ok)throw Error((await r.json()).error);
-  else{rev=(await r.json()).rev;dirty-=n;status(dirty?'Unsaved…':'All changes saved');retry=dirty?300:0}
- }catch(e){status('Not saved, retrying. Is the review tool still running?',1);retry=3000}
- saving=false;if(retry)timer=setTimeout(save,retry)}
-addEventListener('beforeunload',e=>{flush();if(dirty&&!blocked)e.preventDefault()});
+// ---- keeping edits safe: browser storage first, then disk ----
+// `base` is what the disk has. Unsaved work is the difference between base and S.
+const FIELDS=['start','end','text','orig','speaker','status','low'],eq=(a,b)=>a===b||JSON.stringify(a)===JSON.stringify(b);
+const dirty=()=>S.lines!==base.lines||S.speakers!==base.speakers;
+function diff(from,to){const a=new Map(from.map(l=>[l.id,l])),set=[],del=[];
+ for(const l of to){const b=a.get(l.id);if(b!==l&&!(b&&eq(b,l)))set.push({before:b||null,after:l});a.delete(l.id)}
+ return{set,del:[...a.values()]}}
+// Apply edits on top of newer lines, field by field. mine: whether these edits win a real clash.
+function merge(lines,ch,mine){const m=new Map(lines.map(l=>[l.id,l]));let clash=0,next=Math.max(0,...lines.map(l=>l.id),...ch.set.map(c=>c.after.id))+1;
+ for(const{before:b,after:a}of ch.set){const c=m.get(a.id);
+  if(!c){m.set(a.id,a);continue}
+  if(!b){if(!eq(c,a)){const id=next++;m.set(id,{...a,id})}continue}
+  const n={...c};for(const f of FIELDS){if(eq(a[f],b[f])||eq(c[f],a[f]))continue;if(eq(c[f],b[f]))n[f]=a[f];else{clash++;if(mine)n[f]=a[f]}}
+  if(!eq(n,c))m.set(a.id,n)}
+ for(const b of ch.del){const c=m.get(b.id);if(!c)continue;if(eq(c,b))m.delete(b.id);else clash++}
+ return{lines:[...m.values()].sort((x,y)=>x.start-y.start),clash}}
+function mergeSpeakers(now,was,mine,lines){const out=now.filter(s=>!(was.includes(s)&&!mine.includes(s)));for(const s of[...mine.filter(s=>!was.includes(s)),...lines.map(l=>l.speaker)])if(s&&!out.includes(s))out.push(s);return out}
+function journal(){if(!jkey)return false;try{if(!dirty()){localStorage.removeItem(jkey);return true}
+  localStorage.setItem(jkey,JSON.stringify({at:Date.now(),changes:diff(base.lines,S.lines),was:base.speakers,speakers:S.speakers}));return true}
+ catch{warn('This browser is not storing backups of your edits. Keep this tab open until it says saved to disk.');return false}}
+const post=(u,d)=>fetch(u,{method:'POST',headers:{'X-Review':'1','Content-Type':'application/json'},body:JSON.stringify(d)});
+let warning='';
+function warn(t,info,button){const k=t+!!info;if(k===warning)return;warning=k;const w=$('warn');w.hidden=!t;w.classList.toggle('info',!!info);w.textContent=t;if(button){const b=el('button','',button[0]);b.onclick=button[1];w.append(b)}}
+function setOffline(v){offline=v;if(v){const n=diff(base.lines,S.lines).set.length;status('Not saved to disk',1);
+  warn(`Not connected to the review tool, so nothing is reaching the disk.${n?` ${n} changed line${n>1?'s are':' is'} kept in this browser.`:''} Run tools/review.sh in Terminal and leave this page open: it will save by itself.`)}
+ else if(warning.startsWith('Not connected'))warn('')}
+function saved(){status('Saved to disk '+new Date().toLocaleTimeString('en-GB'))}
+async function save(){clearTimeout(timer);if(saving||!dirty())return;saving=true;const sent={lines:S.lines,speakers:S.speakers};let wait=0;
+ try{const r=await post('/save',{rev,...sent});
+  if(r.status===409)await sync();
+  else if(!r.ok)throw Object.assign(Error((await r.json()).error),{server:true});
+  else{rev=(await r.json()).rev;base=sent;journal()}
+  setOffline(false);if(dirty())wait=200;else saved()
+ }catch(e){wait=3000;if(e.server){status('Not saved to disk',1);warn(`The review tool could not save: ${e.message}. Your edits are kept in this browser.`)}else setOffline(true)}
+ saving=false;if(wait)timer=setTimeout(save,wait)}
+// The disk has something newer (another tab, or a restart): put this tab's edits on top of it
+async function sync(){const r=await fetch('/data');if(!r.ok)throw Error('data');const d=await r.json();flush();
+ const id=cur()?.id,ch=diff(base.lines,S.lines),was=base.speakers,m=merge(d.lines,ch,true),edited=dirty();
+ if(m.clash)post('/rescue',{reason:'same lines edited in two tabs; this is the version that was replaced',lines:d.lines,speakers:d.speakers}).catch(()=>{});
+ base={lines:d.lines,speakers:d.speakers};rev=d.rev;
+ S=edited?{...S,lines:m.lines,speakers:mergeSpeakers(d.speakers,was,S.speakers,m.lines)}:{...S,lines:d.lines,speakers:d.speakers};
+ if(edited&&!diff(base.lines,S.lines).set.length&&S.lines.length===base.lines.length)S.lines=base.lines;if(eq(S.speakers,base.speakers))S.speakers=base.speakers;
+ undo=[];const at=S.lines.findIndex(l=>l.id===id);sel=anchor=at>=0?at:Math.min(sel,S.lines.length-1);playing=-1;journal();render();
+ say(edited?'Merged with changes made in another tab.':'Updated with changes made in another tab.')}
+// Edits left behind by a tab that closed or crashed before they reached the disk
+async function recover(){let held=[];try{held=(await navigator.locks.query()).held.map(l=>l.name)}catch{}
+ for(const k of Object.keys(localStorage).filter(k=>k.startsWith(`review:${skey}:`)&&k!==jkey&&!held.includes(k))){let j;try{j=JSON.parse(localStorage.getItem(k))}catch{continue}
+  if(!j)continue;flush();const m=merge(S.lines,j.changes,false);let kept=true;
+  if(m.clash)try{kept=(await post('/rescue',{reason:'recovered edits that clash with newer ones',...j})).ok}catch{kept=false}
+  if(!kept)continue;const m2=merge(S.lines,j.changes,false),n=diff(S.lines,m2.lines),count=n.set.length+n.del.length,sp=mergeSpeakers(S.speakers,j.was,j.speakers,m2.lines);
+  if(count||!eq(sp,S.speakers))commit(count?m2.lines:S.lines,eq(sp,S.speakers)?S.speakers:sp);
+  if(!dirty()||journal())localStorage.removeItem(k);
+  if(count)say(`Recovered ${count} edited line${count>1?'s':''} that had not reached the disk.`);if(m.clash)say(`Some recovered edits clash with newer ones. The newer ones were kept; the others are in _work/review/rescued-….json.`)}}
+async function ping(){try{const c=new AbortController(),t=setTimeout(()=>c.abort(),3000),r=await fetch('/ping',{signal:c.signal});clearTimeout(t);if(!r.ok)throw 0;const p=await r.json();
+  if(p.key!==skey){status('Not saved to disk',1);warn('This address now has a different review open, so nothing from this page is being saved. Your edits are kept in this browser.');return}
+  const back=offline;setOffline(false);
+  if(p.app!==app)warn('The review tool was updated.',true,['Reload this page',()=>{flush();save().then(()=>location.reload())}]);
+  if(!saving){if(dirty())await save();else if(p.rev!==rev){saving=true;try{await sync()}finally{saving=false}if(dirty())save();else saved()}else if(back)saved()}
+  await recover()}catch{setOffline(true)}}
+async function heartbeat(){if(S)await ping();setTimeout(heartbeat,4000)}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S)ping()});
+addEventListener('beforeunload',e=>{flush();if(dirty())e.preventDefault()});addEventListener('pagehide',flush);
 
 const norm=v=>v.replace(/\s*\n\s*/g,' ').trim();
 function flush(){clearTimeout(typed);const t=editing&&list.querySelector('textarea');if(!t)return;const i=S.lines.findIndex(l=>l.id===+t.dataset.id),v=norm(t.value);if(i>=0&&v!==S.lines[i].text)patch(i,{text:v})}
@@ -462,7 +531,7 @@ $('keep').onchange=e=>{keepChanged();e.target.blur()};try{$('keep').checked=!!lo
 $('flt').onchange=e=>{leave();e.target.blur();const i=match(cur())?sel:step(1,-1);if(i>=0)go(i);else{render();say('No lines match this view.')}};
 $('q').oninput=()=>{leave();render()};$('q').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();e.stopPropagation();e.target.blur();const i=match(cur())?sel:step(1,-1);if(i>=0)go(i);else say('No lines match this search.')}};
 $('nextun').onclick=e=>{e.target.blur();const n=S.lines.length;for(let k=1;k<=n;k++){const i=(sel+k)%n;if(S.lines[i].status==='unreviewed'){go(i);return}}say('No unreviewed lines left. Check In progress and Unsure under Show.')};
-async function settled(){flush();clearTimeout(timer);while(saving)await new Promise(r=>setTimeout(r,50));await save();return !dirty&&!blocked}
+async function settled(){flush();clearTimeout(timer);while(saving)await new Promise(r=>setTimeout(r,50));await save();return !dirty()}
 $('pub').onclick=async e=>{e.target.blur();if(!await settled())return say('Not published because the latest changes are not saved.');
  try{const r=await(await fetch('/publish',{method:'POST',headers:{'X-Review':'1'}})).json();if(r.error)throw Error(r.error);say(`${r.lines} lines written to the official transcript on this Mac (${r.open} marked in progress or unsure). Commit and push to put them online.`)}catch(x){say('Publish failed: '+x.message)}};
 $('exp').onclick=async e=>{e.target.blur();if(!await settled())return say('Export stopped because the latest changes are not saved.');
@@ -471,8 +540,8 @@ function tick(){if(!au.paused&&S){const t=au.currentTime;if(stopAt!==null&&t>=st
  let lo=0,hi=S.lines.length-1,i=-1;while(lo<=hi){const m=lo+hi>>1;if(S.lines[m].start<=t){i=m;lo=m+1}else hi=m-1}
  if(i!==playing){list.querySelector('.playing')?.classList.remove('playing');if(i>=0)els.get(S.lines[i].id)?.classList.add('playing');playing=i;if($('keep').checked&&!editing&&i>=0){const e=els.get(S.lines[i].id);if(e?.isConnected)e.scrollIntoView({block:'nearest'})}}}
  requestAnimationFrame(tick)}
-fetch('/data').then(r=>r.json()).then(d=>{S={lines:d.lines,speakers:d.speakers};rev=d.rev;share=d.share;$('lnk').hidden=!share;$('pub').hidden=!d.canPublish;document.title='Review: '+d.audio;const i=S.lines.findIndex(l=>l.status==='unreviewed');sel=anchor=Math.max(0,i);render();show();
- const cue=()=>au.currentTime=cur().start;au.readyState?cue():au.addEventListener('loadedmetadata',cue,{once:true});status('All changes saved');tick()}).catch(e=>status('Could not load the transcript: '+e.message,1));
+fetch('/data').then(r=>r.json()).then(d=>{S={lines:d.lines,speakers:d.speakers};base={lines:d.lines,speakers:d.speakers};rev=d.rev;skey=d.key;app=d.app;jkey=`review:${skey}:${crypto.randomUUID()}`;try{navigator.locks.request(jkey,()=>new Promise(()=>{}))}catch{}share=d.share;$('lnk').hidden=!share;$('pub').hidden=!d.canPublish;document.title='Review: '+d.audio;const i=S.lines.findIndex(l=>l.status==='unreviewed');sel=anchor=Math.max(0,i);render();show();
+ const cue=()=>au.currentTime=cur().start;au.readyState?cue():au.addEventListener('loadedmetadata',cue,{once:true});saved();tick();recover();setTimeout(heartbeat,4000)}).catch(e=>status('Could not load the transcript: '+e.message,1));
 </script></body></html>
 """
 
@@ -493,6 +562,13 @@ def main(argv=None):
     state = Path(a.state) if a.state else Path(a.transcript).with_suffix(".review.json")
     if state.resolve() == Path(a.transcript).resolve():
         sys.exit("The state file must be different from the transcript.")
+    # Two servers on one review file would overwrite each other's edits
+    state.parent.mkdir(parents=True, exist_ok=True)
+    lock = open(state.with_name(state.name + ".lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        sys.exit("This review is already open in another copy of the tool. Use that one, or stop it first.")
     store = Store(state, a.audio, a.transcript)
     try:
         srv = ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(store, a.audio, a.publish_to, a.share_url))

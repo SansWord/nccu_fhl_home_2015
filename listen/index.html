@@ -33,9 +33,10 @@
   .line.on span:not(.tag) { text-decoration: underline; text-decoration-color: #8a5a14; text-decoration-thickness: 2px; text-underline-offset: 5px; }
   .tag { font-size: .78rem; color: #7a4d0c; border: 1px solid #d9b77e; border-radius: 999px; padding: 0 .5rem; margin-left: .5rem; white-space: nowrap; }
   .tag.raw { color: #6b6560; border-color: #cfc8ba; }
-  #near { margin-top: .8rem; }
+  #near { min-height: 22rem; }
   #near .line { color: #6b6560; }
-  #near .line.hit { color: #2a2a2a; }
+  #near .line.hit, #near .line.on { color: #2a2a2a; }
+  #near .line.on { font-weight: 600; }
   .skip { color: #6b6560; font-size: .9rem; border-top: 1px dashed #d9d3c7; margin: 1.2rem 0; padding-top: .3rem; }
 </style>
 </head>
@@ -46,15 +47,18 @@
     <p id="when"></p>
     <p id="state">請聽這一段，告訴分享給你的人：是誰在說話？</p>
     <div class="bar"><button id="play">播放這一段</button><button id="wide">連同前後 15 秒一起聽</button></div>
-    <div id="near"></div>
-    <p class="soft" id="note"></p>
   </section>
   <div class="player">
     <audio id="au" src="../raw_audio_files/total.m4a" controls preload="metadata"></audio>
     <div class="bar"><button id="back">倒退 10 秒</button><button id="fwd">前進 10 秒</button><button id="link">複製目前時間的連結</button></div>
     <p class="soft" id="msg" role="status"></p>
   </div>
-  <h2>逐字稿</h2>
+  <section aria-labelledby="nowh">
+    <h2 id="nowh">正在聽的這一段</h2>
+    <div id="near"></div>
+    <p class="soft" id="note"></p>
+  </section>
+  <h2>已整理的逐字稿</h2>
   <p class="soft" id="info">載入中…</p>
   <div id="text"></div>
 </main>
@@ -65,7 +69,7 @@ const parse = s => /^\d+(:\d{1,2}){0,2}(\.\d+)?$/.test(s) ? s.split(':').reduce(
 // ?t=1:15:57 or ?t=1:15:57-1:16:05
 const [a, b] = (new URLSearchParams(location.search).get('t') || '').split('-').map(parse);
 const clip = a >= 0 ? { start: a, end: b > a ? b : a + 10 } : null;
-let stopAt = null, rows = [];
+let stopAt = null, rows = [], all = [], shown = '';
 
 function playFrom(s, e) {
   stopAt = e;
@@ -95,7 +99,24 @@ function tick() {
     const now = !au.paused && t >= clip.start && t < clip.end;
     if ($('clip').classList.toggle('now', now) !== tick.now) { tick.now = now; $('state').textContent = now ? '現在播放的就是這一段' : '請聽這一段，告訴分享給你的人：是誰在說話？'; }
   }
-  if (!au.paused) for (const r of rows) { const now = t >= r.l.start && t < r.l.end; if (now !== r.now) { r.now = now; r.e.classList.toggle('on', now); } }
+  follow(t);
+  for (const r of rows) { const now = t >= r.l.start && t < r.l.end; if (now !== r.now) { r.now = now; r.e.classList.toggle('on', now); } }
+}
+// Text around the current time. Follows playback, dragging the slider and jumping, also while paused.
+function follow(t) {
+  if (!all.length) return;
+  // wait for the audio so a shared link starts at its own moment
+  if (clip && !au.readyState) t = clip.start;
+  let i = all.findIndex(l => l.end > t); if (i < 0) i = all.length - 1;
+  const from = Math.max(0, i - 3), near = all.slice(from, i + 7).filter(l => Math.abs(l.start - t) < 60), key = near.map(l => l.start).join();
+  if (key === shown) return;
+  shown = key;
+  const box = $('near'), old = box.contains(document.activeElement);
+  box.replaceChildren(); rows = rows.filter(r => r.main);
+  draw(box, near, false);
+  if (old) $('play').focus({ preventScroll: true });
+  $('note').textContent = (clip && near.some(inClip) ? '左邊有色條的是分享的那一段。' : '') + (near.some(l => !l.status) ? '綠底是已校對。' : '')
+    + (near.some(l => l.status === 'unreviewed') ? '「未校對」的文字是電腦自動產生的，可能有錯，請以錄音為準。' : '') + (near.length ? '' : '這裡沒有逐字稿，請直接聽錄音。');
 }
 setInterval(tick, 100); // keeps the stop point working in a background tab
 
@@ -111,7 +132,7 @@ function draw(box, lines, gaps) {
     e.className = 'line'; t.textContent = fmt(l.start); t.setAttribute('aria-label', `從 ${fmt(l.start)} 播放`); t.onclick = () => playFrom(l.start, null); x.textContent = l.text;
     const tag = { inprogress: '校對中', unsure: '不確定', unreviewed: '未校對' }[l.status];
     if (tag) { const g = document.createElement('span'); g.className = l.status === 'unreviewed' ? 'tag raw' : 'tag'; g.textContent = tag; x.append(g); }
-    e.append(t, x); box.append(e); rows.push({ l, e });
+    e.append(t, x); box.append(e); rows.push({ l, e, main: gaps });
     if (!l.status) e.classList.add('ok');
     if (inClip(l)) e.classList.add('hit');
     end = Math.max(end, l.end);
@@ -123,13 +144,10 @@ official.then(d => {
   $('info').textContent = d.lines.length ? '這裡只列出校對過或校對中的部分。綠底是已校對，標示「校對中」或「不確定」的句子可能還會修改。點時間可以從那裡開始聽。' : '逐字稿還在校對，目前可以先聽錄音。';
   draw($('text'), d.lines, true);
 }).catch(() => { $('info').textContent = '逐字稿載入失敗，仍然可以聽錄音。'; });
-// Shared link: text around that moment, including automatic text that nobody has checked yet
-if (clip) Promise.allSettled([official, load('draft.json')]).then(([o, r]) => {
-  const near = [...(o.value?.lines || []), ...(r.value?.lines || []).map(l => ({ ...l, status: 'unreviewed' }))]
-    .filter(l => l.end > clip.start - 15 && l.start < clip.end + 15).sort((x, y) => x.start - y.start);
-  draw($('near'), near, false);
-  $('note').textContent = !near.length ? '這一段沒有逐字稿，請直接聽錄音。'
-    : near.some(l => l.status === 'unreviewed') ? '左邊有色條的是分享的這一段，綠底是已校對。「未校對」的文字是電腦自動產生的，可能有錯，請以錄音為準。' : '左邊有色條的是分享的這一段，綠底是已校對。';
+// Everything we have, including automatic text that nobody has checked yet
+Promise.allSettled([official, load('draft.json')]).then(([o, r]) => {
+  all = [...(o.value?.lines || []), ...(r.value?.lines || []).map(l => ({ ...l, status: 'unreviewed' }))].sort((x, y) => x.start - y.start);
+  if (!all.length) $('note').textContent = '逐字稿載入失敗，請直接聽錄音。';
 });
 </script>
 </body>

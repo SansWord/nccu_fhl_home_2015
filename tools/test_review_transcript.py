@@ -90,6 +90,11 @@ class Server(unittest.TestCase):
         self.assertEqual(self.req("GET", "/", **link)[0], 200)
         self.assertEqual(self.req("GET", "/data", **link)[0], 403)
         self.assertEqual(self.req("POST", "/save", dict(rev=0, lines=[{}], speakers=[]), X_Review="1")[0], 400)
+    def test_ping_and_rescue(self):
+        p = json.loads(self.req("GET", "/ping")[1]); d = json.loads(self.req("GET", "/data")[1])
+        self.assertEqual((p["rev"], p["key"], p["app"]), (0, d["key"], d["app"]))
+        f = json.loads(self.req("POST", "/rescue", {"x": "甲"}, X_Review="1")[1])["file"]
+        self.assertEqual(json.loads(Path(f).read_text(encoding="utf-8")), {"x": "甲"})
     def test_audio_range(self):
         self.assertEqual(self.req("GET", "/audio", Range="bytes=5-7"), (206, bytes([5, 6, 7])))
         self.assertEqual(self.req("GET", "/audio", Range="bytes=100-")[0], 416)

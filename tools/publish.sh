@@ -7,7 +7,7 @@
 #   tools/publish.sh --yes    publish without asking
 #
 # Reviewed, in-progress and unsure lines form the transcript (transcript.json). Unreviewed
-# lines go to draft.json without speakers; the page shows them only around a shared time.
+# lines go to draft.json without speakers; the page shows them only around the current playback time.
 # Works whether or not the review tool is open.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -24,14 +24,19 @@ git fetch -q origin main
   echo "Your local main and GitHub's main differ, so nothing was published."
   echo "Run 'git status' to see whether you need to push or pull first."; exit 1; }
 
+curl -s --max-time 2 http://127.0.0.1:8780/ping >/dev/null ||
+  echo "Note: the review tool isn't running. Edits in an open review page aren't on disk until you run tools/review.sh."
+
 # Compare the saved review with what is on GitHub now
 CHANGED=0
 python3 - "$NEW" "$OUT" "$DRAFT" <<'PY' || CHANGED=$?
-import json, subprocess, sys
+import json, os, subprocess, sys, time
 sys.path.insert(0, "tools")
 from review_transcript import Store
 new, out, draft = sys.argv[1:]
-Store("_work/review/full.review.json").publish(new)
+state = "_work/review/full.review.json"
+Store(state).publish(new)
+print("Saved review: last written to disk at", time.strftime("%H:%M:%S on %Y-%m-%d", time.localtime(os.path.getmtime(state))))
 def live(path):
     r = subprocess.run(["git", "show", "origin/main:" + path], capture_output=True, text=True, encoding="utf-8")
     return json.loads(r.stdout)["lines"] if r.returncode == 0 else []
@@ -57,7 +62,7 @@ section("Changed lines", [f"{show(x)}\n    -> {show(y)}" for x, y in edited])
 section("Lines REMOVED from the public page", [show(l) for l in gone])
 open_n = sum("status" in l for l in B)
 print(f"\nPublic transcript after this: {len(B)} lines ({len(B) - open_n} reviewed, {open_n} in progress or unsure).")
-print(f"Unreviewed automatic text, shown only for shared links: {len(DB)} lines" + (f" (was {len(DA)})." if DA != DB else "."))
+print(f"Unreviewed automatic text, shown only around the playback time: {len(DB)} lines" + (f" (was {len(DA)})." if DA != DB else "."))
 sys.exit(10 if A != B or DA != DB else 0)
 PY
 case $CHANGED in

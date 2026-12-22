@@ -30,7 +30,7 @@ Site: https://sansword.io/nccu_fhl_home_2015/ (currently a "coming soon" page)
 | ↳ `片段- timeline` | Who speaks when within the segment |
 | `listen/` | Public read-only listening page: plays a shared time range (`?t=1:15:57-1:16:05`) and shows the published transcript |
 | ↳ `transcript.json` | The published transcript: reviewed lines, plus in-progress and unsure lines marked as such |
-| ↳ `draft.json` | Automatic text that is still unreviewed, without speakers; shown only around a shared time, marked 未校對 |
+| ↳ `draft.json` | Automatic text that is still unreviewed, without speakers; shown only around the current playback time, marked 未校對 |
 | `tools/publish.sh` | Publishes the saved review: updates and pushes the two files above |
 | `tools/review.sh` | Starts the local review tool (macOS); drafts stay in `_work/`, which git ignores |
 | `scripts/` | ffmpeg commands used to cut the recording |
