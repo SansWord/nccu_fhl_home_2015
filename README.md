@@ -45,4 +45,4 @@ ffmpeg -i ./total.m4a -map 0 -f segment -segment_time 180 -reset_timestamps 1 -c
 
 ## Publishing
 
-GitHub Pages from `main` (root). `.nojekyll` is set, so every file in the repo is served as-is at `https://sansword.io/nccu_fhl_home_2015/<path>`, including the audio.
+GitHub Actions (`.github/workflows/pages.yml`) deploys `main` to https://sansword.io/nccu_fhl_home_2015/ on every push. Everything is published except `*.md`, `*.py`, `_notes/` and git/CI files, so the audio, transcripts and subtitles are served at `https://sansword.io/nccu_fhl_home_2015/<path>`. The repo is public, so excluded files are still readable on GitHub.
