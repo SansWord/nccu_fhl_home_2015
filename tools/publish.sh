@@ -7,7 +7,7 @@
 #   tools/publish.sh --yes    publish without asking
 #
 # Reviewed, in-progress and unsure lines form the transcript (transcript.json). Unreviewed
-# lines go to draft.json without speakers; the page shows them only around the current playback time.
+# lines go to draft.json; the page marks them 未校對 and shows them only around the current playback time.
 # Works whether or not the review tool is open.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -62,7 +62,9 @@ section("Changed lines", [f"{show(x)}\n    -> {show(y)}" for x, y in edited])
 section("Lines REMOVED from the public page", [show(l) for l in gone])
 open_n = sum("status" in l for l in B)
 print(f"\nPublic transcript after this: {len(B)} lines ({len(B) - open_n} reviewed, {open_n} in progress or unsure).")
-print(f"Unreviewed automatic text, shown only around the playback time: {len(DB)} lines" + (f" (was {len(DA)})." if DA != DB else "."))
+old = {json.dumps(l, sort_keys=True) for l in DA}
+DB = [json.dumps(l, sort_keys=True) for l in DB]; DA = [json.dumps(l, sort_keys=True) for l in DA]
+print(f"Unreviewed automatic text, shown only around the playback time: {len(DB)} lines" + (f", {sum(l not in old for l in DB)} new or changed." if DA != DB else "."))
 sys.exit(10 if A != B or DA != DB else 0)
 PY
 case $CHANGED in

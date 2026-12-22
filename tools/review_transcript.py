@@ -9,7 +9,7 @@ reopened on the next run. The page also keeps unsaved edits in the browser until
 on disk, so they survive a stopped server or a closed tab. Export writes .txt and .srt next to the state file.
 
 --publish-to FILE keeps FILE up to date on every save with all lines except unreviewed ones, and
-draft.json beside it with the unreviewed ones, without speakers. Both are tracked by git, so
+draft.json beside it with the unreviewed ones. Both are tracked by git, so
 `git status` shows them as modified whenever the review has something unpublished.
 --share-url URL adds a Copy link button, which makes URL?t=START-END links.
 """
@@ -107,18 +107,23 @@ def to_srt(lines):
     return "\n".join(out)
 
 
+def public_name(speaker):
+    """Placeholder voices (聲音A) are not names, so they are published as unnamed."""
+    return "" if re.fullmatch(r"聲音[A-Z0-9]+", speaker) else speaker
+
+
 def official(lines):
     """Every line the owner has worked on, without draft fields. Lines that are not reviewed keep
-    their status, so the public page can mark them. Placeholder voices (聲音A) become unnamed."""
+    their status, so the public page can mark them."""
     return {"version": 1, "lines": [
-        {"start": l["start"], "end": l["end"], "speaker": "" if re.fullmatch(r"聲音[A-Z0-9]+", l["speaker"]) else l["speaker"], "text": l["text"],
+        {"start": l["start"], "end": l["end"], "speaker": public_name(l["speaker"]), "text": l["text"],
          **({} if l["status"] == "reviewed" else {"status": l["status"]})}
         for l in lines if l["status"] != "unreviewed" and l["text"]]}
 
 
 def unreviewed(lines):
-    """Automatic text nobody has checked. Speakers are left out: they are only guesses."""
-    return {"version": 1, "lines": [{"start": l["start"], "end": l["end"], "text": l["text"]}
+    """Text and speakers nobody has checked. The public page marks both as 未校對."""
+    return {"version": 1, "lines": [{"start": l["start"], "end": l["end"], "speaker": public_name(l["speaker"]), "text": l["text"]}
                                     for l in lines if l["status"] == "unreviewed" and l["text"]]}
 
 

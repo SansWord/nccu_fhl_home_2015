@@ -107,7 +107,7 @@ function follow(t) {
   draw(box, near, false);
   if (old) au.focus({ preventScroll: true });
   $('note').textContent = (near.some(inPassage) ? '左邊有色條的是分享的那一段。' : '') + (near.some(l => !l.status) ? '綠底是已校對。' : '')
-    + (near.some(l => l.status === 'unreviewed') ? '「未校對」的文字是電腦自動產生的，可能有錯，請以錄音為準。' : '') + (near.length ? '' : '這裡沒有逐字稿，請直接聽錄音。');
+    + (near.some(l => l.status === 'unreviewed') ? '「未校對」的文字和說話者還沒有人確認過，可能有錯，請以錄音為準。' : '') + (near.length ? '' : '這裡沒有逐字稿，請直接聽錄音。');
 }
 setInterval(tick, 100);
 
@@ -117,7 +117,7 @@ function draw(box, lines, gaps) {
   let who = null, end = 0;
   for (const l of lines) {
     if (gaps && l.start - end > 10) { const p = document.createElement('p'); p.className = 'skip'; p.textContent = `${fmt(end)} – ${fmt(l.start)} 尚未校對`; box.append(p); who = null; }
-    const name = l.status === 'unreviewed' ? '（說話者未標示）' : l.speaker || '（說話者待確認）';
+    const name = l.status === 'unreviewed' ? (l.speaker ? `${l.speaker}（未校對）` : '（說話者未標示）') : l.speaker || '（說話者待確認）';
     if (name !== who) { const p = document.createElement('p'); p.className = 'who'; p.textContent = name + '：'; box.append(p); who = name; }
     const e = document.createElement('div'), t = document.createElement('button'), x = document.createElement('span');
     e.className = 'line'; t.textContent = fmt(l.start); t.setAttribute('aria-label', `從 ${fmt(l.start)} 播放`); t.onclick = () => playFrom(l.start); x.textContent = l.text;
