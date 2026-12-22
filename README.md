@@ -28,7 +28,7 @@ Site: https://sansword.io/nccu_fhl_home_2015/ (currently a "coming soon" page)
 | ↳ `sansword_q_a.txt.bak` | Earlier transcript version, speakers inline |
 | ↳ `sansword_q_a.srt` | Subtitles for the segment (timestamped) |
 | ↳ `片段- timeline` | Who speaks when within the segment |
-| `listen/` | Public read-only listening page: plays a shared time range (`?t=1:15:57-1:16:05`) and shows the published transcript |
+| `listen/` | Public read-only listening page: an audio player that can start at a linked time (`?t=1:15:57`) and shows the published transcript |
 | ↳ `transcript.json` | The published transcript: reviewed lines, plus in-progress and unsure lines marked as such |
 | ↳ `draft.json` | Automatic text that is still unreviewed, without speakers; shown only around the current playback time, marked 未校對 |
 | `tools/publish.sh` | Publishes the saved review: updates and pushes the two files above |

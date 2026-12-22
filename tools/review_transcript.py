@@ -8,8 +8,9 @@ Edits autosave to the state file (default: TRANSCRIPT with .review.json), which 
 reopened on the next run. The page also keeps unsaved edits in the browser until they are
 on disk, so they survive a stopped server or a closed tab. Export writes .txt and .srt next to the state file.
 
---publish-to FILE adds a Publish button, which writes all lines except unreviewed ones to FILE,
-and the unreviewed ones, without speakers, to draft.json beside it (shown only around the playback time).
+--publish-to FILE keeps FILE up to date on every save with all lines except unreviewed ones, and
+draft.json beside it with the unreviewed ones, without speakers. Both are tracked by git, so
+`git status` shows them as modified whenever the review has something unpublished.
 --share-url URL adds a Copy link button, which makes URL?t=START-END links.
 """
 import argparse, fcntl, hashlib, json, mimetypes, os, re, shutil, sys, threading, time, webbrowser
@@ -122,9 +123,12 @@ def unreviewed(lines):
 
 
 def write_lines(path, data):
-    tmp = path.with_name(path.name + ".tmp")
     rows = ",\n".join(json.dumps(l, ensure_ascii=False) for l in data["lines"])
-    tmp.write_text('{"version": 1, "lines": [\n' + rows + "\n]}\n", encoding="utf-8")
+    text = '{"version": 1, "lines": [\n' + rows + "\n]}\n"
+    if path.exists() and path.read_text(encoding="utf-8") == text:
+        return
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, path)
 
 
@@ -134,7 +138,8 @@ class Conflict(Exception):
 
 
 class Store:
-    def __init__(self, path, audio=None, transcript=None):
+    def __init__(self, path, audio=None, transcript=None, publish_to=None):
+        self.publish_to = publish_to
         self.path, self.lock, self.last_backup = Path(path), threading.Lock(), 0
         if not self.path.exists():
             self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -168,7 +173,16 @@ class Store:
             new = {**self.state, "rev": rev + 1, "lines": lines, "speakers": speakers}
             self._write(new)
             self.state = new
-            return new["rev"]
+        self.refresh_public()
+        return new["rev"]
+
+    def refresh_public(self):
+        """The review itself is already safe on disk, so a problem here must not fail the save."""
+        if self.publish_to:
+            try:
+                self.publish(self.publish_to)
+            except OSError as e:
+                print(f"Could not update {self.publish_to}: {e}", file=sys.stderr, flush=True)
 
     def rescue(self, data):
         """Keep edits that could not be merged cleanly, for a person to look at."""
@@ -179,10 +193,10 @@ class Store:
     def publish(self, target):
         with self.lock:
             data, rest = official(self.state["lines"]), unreviewed(self.state["lines"])
-        target = Path(target)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        write_lines(target, data)
-        write_lines(target.with_name("draft.json"), rest)
+            target = Path(target)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            write_lines(target, data)
+            write_lines(target.with_name("draft.json"), rest)
         return {"lines": len(data["lines"]), "open": sum("status" in l for l in data["lines"]), "file": str(target)}
 
     def export(self):
@@ -225,7 +239,7 @@ def parse_range(header, size):
     return (a, b) if a <= b else False
 
 
-def make_handler(store, audio, publish_to=None, share_url=None):
+def make_handler(store, audio, share_url=None):
     key = hashlib.sha256(str(store.path.resolve()).encode()).hexdigest()[:12]
     app = hashlib.sha256(PAGE.encode()).hexdigest()[:12]
 
@@ -258,7 +272,7 @@ def make_handler(store, audio, publish_to=None, share_url=None):
             if self.path == "/":
                 return self._send(200, PAGE.encode(), "text/html; charset=utf-8")
             if self.path == "/data":
-                return self._send(200, {**store.state, "key": key, "app": app, "share": share_url, "canPublish": bool(publish_to)})
+                return self._send(200, {**store.state, "key": key, "app": app, "share": share_url})
             if self.path == "/ping":
                 return self._send(200, {"rev": store.state["rev"], "key": key, "app": app})
             if self.path == "/audio":
@@ -299,8 +313,6 @@ def make_handler(store, audio, publish_to=None, share_url=None):
                     return self._send(200, {"rev": store.save(d["rev"], d["lines"], d["speakers"])})
                 if self.path == "/rescue":
                     return self._send(200, store.rescue(json.loads(body)))
-                if self.path == "/publish" and publish_to:
-                    return self._send(200, store.publish(publish_to))
                 if self.path == "/export":
                     return self._send(200, store.export())
             except Conflict:
@@ -346,7 +358,7 @@ kbd{font:12px ui-monospace,monospace;border:1px solid var(--line);border-radius:
 <div class="bar"><progress id="pg" value="0" max="1" aria-label="Lines reviewed"></progress><span id="cnt"></span>
 <label>Show <select id="flt"><option value="all">All lines<option value="unreviewed">Unreviewed<option value="inprogress">In progress<option value="unsure">Unsure<option value="nospk">No speaker<option value="low">Low confidence</select></label>
 <input id="q" type="search" placeholder="Search text or speaker" aria-label="Search">
-<button id="nextun">Next unreviewed</button><button id="exp">Export</button><button id="pub" hidden title="Everything except unreviewed lines">Publish</button><span id="save" role="status">Loading…</span></div></header>
+<button id="nextun">Next unreviewed</button><button id="exp">Export</button><span id="save" role="status">Loading…</span></div></header>
 <main id="list"></main>
 <aside><h2>Speakers</h2><div id="sps"></div><button id="addsp">Add speaker</button>
 <form id="spform" hidden><input id="spname" aria-label="Speaker name" style="width:100%;margin:6px 0"><button>Save</button> <button type="button" id="spcancel">Cancel</button></form>
@@ -532,15 +544,13 @@ $('flt').onchange=e=>{leave();e.target.blur();const i=match(cur())?sel:step(1,-1
 $('q').oninput=()=>{leave();render()};$('q').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();e.stopPropagation();e.target.blur();const i=match(cur())?sel:step(1,-1);if(i>=0)go(i);else say('No lines match this search.')}};
 $('nextun').onclick=e=>{e.target.blur();const n=S.lines.length;for(let k=1;k<=n;k++){const i=(sel+k)%n;if(S.lines[i].status==='unreviewed'){go(i);return}}say('No unreviewed lines left. Check In progress and Unsure under Show.')};
 async function settled(){flush();clearTimeout(timer);while(saving)await new Promise(r=>setTimeout(r,50));await save();return !dirty()}
-$('pub').onclick=async e=>{e.target.blur();if(!await settled())return say('Not published because the latest changes are not saved.');
- try{const r=await(await fetch('/publish',{method:'POST',headers:{'X-Review':'1'}})).json();if(r.error)throw Error(r.error);say(`${r.lines} lines written to the official transcript on this Mac (${r.open} marked in progress or unsure). Commit and push to put them online.`)}catch(x){say('Publish failed: '+x.message)}};
 $('exp').onclick=async e=>{e.target.blur();if(!await settled())return say('Export stopped because the latest changes are not saved.');
  try{const r=await(await fetch('/export',{method:'POST',headers:{'X-Review':'1'}})).json();if(r.error)throw Error(r.error);say(`Exported${r.open?` as a draft: ${r.open} lines still need review or a speaker`:''}. ${r.files.join('  ')}`)}catch(x){say('Export failed: '+x.message)}};
 function tick(){if(!au.paused&&S){const t=au.currentTime;if(stopAt!==null&&t>=stopAt){au.pause();stopAt=null}
  let lo=0,hi=S.lines.length-1,i=-1;while(lo<=hi){const m=lo+hi>>1;if(S.lines[m].start<=t){i=m;lo=m+1}else hi=m-1}
  if(i!==playing){list.querySelector('.playing')?.classList.remove('playing');if(i>=0)els.get(S.lines[i].id)?.classList.add('playing');playing=i;if($('keep').checked&&!editing&&i>=0){const e=els.get(S.lines[i].id);if(e?.isConnected)e.scrollIntoView({block:'nearest'})}}}
  requestAnimationFrame(tick)}
-fetch('/data').then(r=>r.json()).then(d=>{S={lines:d.lines,speakers:d.speakers};base={lines:d.lines,speakers:d.speakers};rev=d.rev;skey=d.key;app=d.app;jkey=`review:${skey}:${crypto.randomUUID()}`;try{navigator.locks.request(jkey,()=>new Promise(()=>{}))}catch{}share=d.share;$('lnk').hidden=!share;$('pub').hidden=!d.canPublish;document.title='Review: '+d.audio;const i=S.lines.findIndex(l=>l.status==='unreviewed');sel=anchor=Math.max(0,i);render();show();
+fetch('/data').then(r=>r.json()).then(d=>{S={lines:d.lines,speakers:d.speakers};base={lines:d.lines,speakers:d.speakers};rev=d.rev;skey=d.key;app=d.app;jkey=`review:${skey}:${crypto.randomUUID()}`;try{navigator.locks.request(jkey,()=>new Promise(()=>{}))}catch{}share=d.share;$('lnk').hidden=!share;document.title='Review: '+d.audio;const i=S.lines.findIndex(l=>l.status==='unreviewed');sel=anchor=Math.max(0,i);render();show();
  const cue=()=>au.currentTime=cur().start;au.readyState?cue():au.addEventListener('loadedmetadata',cue,{once:true});saved();tick();recover();setTimeout(heartbeat,4000)}).catch(e=>status('Could not load the transcript: '+e.message,1));
 </script></body></html>
 """
@@ -569,9 +579,10 @@ def main(argv=None):
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         sys.exit("This review is already open in another copy of the tool. Use that one, or stop it first.")
-    store = Store(state, a.audio, a.transcript)
+    store = Store(state, a.audio, a.transcript, a.publish_to)
+    store.refresh_public()
     try:
-        srv = ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(store, a.audio, a.publish_to, a.share_url))
+        srv = ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(store, a.audio, a.share_url))
     except OSError:
         sys.exit(f"Port {a.port} is in use. The tool may already be open at http://127.0.0.1:{a.port}/ ; otherwise use --port.")
     srv.daemon_threads = True

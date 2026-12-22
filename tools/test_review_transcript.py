@@ -36,6 +36,21 @@ class Publish(unittest.TestCase):
                 [dict(start=1, end=2, speaker="沈正", text="甲"), dict(start=1, end=2, speaker="沈正", text="丙", status="unsure"), dict(start=1, end=2, speaker="", text="丁")])
             self.assertEqual(json.loads((out.parent/"draft.json").read_text(encoding="utf-8"))["lines"], [dict(start=1, end=2, text="乙")])
 
+class PublicFiles(unittest.TestCase):
+    def test_follow_every_save_and_never_block_it(self):
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t); (t/"a.json").write_text('{"segments":[{"start":0,"end":1,"text":"x"}]}')
+            st = rt.Store(t/"s.json", "a", t/"a.json", t/"pub"/"transcript.json"); st.refresh_public()
+            read = lambda f: json.loads((t/"pub"/f).read_text(encoding="utf-8"))["lines"]
+            self.assertEqual((len(read("transcript.json")), len(read("draft.json"))), (0, 1))
+            st.save(0, [{**st.state["lines"][0], "status": "reviewed"}], [])
+            self.assertEqual((len(read("transcript.json")), len(read("draft.json"))), (1, 0))
+            before = (t/"pub"/"transcript.json").stat().st_mtime_ns
+            st.save(1, st.state["lines"], ["甲"])
+            self.assertEqual((t/"pub"/"transcript.json").stat().st_mtime_ns, before)
+            (t/"file").write_text(""); st.publish_to = t/"file"/"transcript.json"
+            self.assertEqual(st.save(2, st.state["lines"], []), 3)
+
 class InProgress(unittest.TestCase):
     def test_edited_lines_become_in_progress(self):
         with tempfile.TemporaryDirectory() as t:

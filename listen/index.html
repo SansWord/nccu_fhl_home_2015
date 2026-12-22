@@ -14,13 +14,9 @@
   h2 { font-size: 1.05rem; margin: 2rem 0 .5rem; }
   p { margin: .25rem 0; }
   .soft { color: #6b6560; font-size: .95rem; }
-  #clip { border: 1px solid #d9d3c7; border-radius: 10px; background: #fff; padding: 1.1rem 1.25rem; margin-bottom: 1rem; }
-  #clip.now { border-color: #8a5a14; box-shadow: 0 0 0 2px #8a5a14; }
-  #when { font-size: 1.35rem; font-weight: 600; font-variant-numeric: tabular-nums; }
   button { font: inherit; color: inherit; background: #fff; border: 1px solid #cfc8ba; border-radius: 8px; padding: .4rem .9rem; min-height: 44px; cursor: pointer; }
   button:hover { border-color: #8a5a14; }
   :focus-visible { outline: 2px solid #8a5a14; outline-offset: 2px; }
-  #play { background: #6f460c; border-color: #6f460c; color: #fff; }
   .bar { display: flex; flex-wrap: wrap; gap: .5rem; margin: .8rem 0 .4rem; }
   .player { position: sticky; top: 0; background: #faf9f7; padding: .5rem 0; border-bottom: 1px solid #e4dfd4; z-index: 1; }
   audio { width: 100%; display: block; }
@@ -43,11 +39,6 @@
 <body>
 <main>
   <h1>政大信望愛之家說明會錄音（2015-03-22）</h1>
-  <section id="clip" hidden aria-label="分享的片段">
-    <p id="when"></p>
-    <p id="state">請聽這一段，告訴分享給你的人：是誰在說話？</p>
-    <div class="bar"><button id="play">播放這一段</button><button id="wide">連同前後 15 秒一起聽</button></div>
-  </section>
   <div class="player">
     <audio id="au" src="../raw_audio_files/total.m4a" controls preload="metadata"></audio>
     <div class="bar"><button id="back">倒退 10 秒</button><button id="fwd">前進 10 秒</button><button id="link">複製目前時間的連結</button></div>
@@ -66,25 +57,31 @@
 const $ = i => document.getElementById(i), au = $('au');
 const fmt = s => { s = Math.floor(s); return `${s / 3600 | 0}:${String((s / 60 | 0) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
 const parse = s => /^\d+(:\d{1,2}){0,2}(\.\d+)?$/.test(s) ? s.split(':').reduce((a, x) => a * 60 + Number(x), 0) : NaN;
-// ?t=1:15:57 or ?t=1:15:57-1:16:05
+// ?t=1:15:57 starts there. ?t=1:15:57-1:16:05 also highlights that passage. Playback never stops by itself.
 const [a, b] = (new URLSearchParams(location.search).get('t') || '').split('-').map(parse);
-const clip = a >= 0 ? { start: a, end: b > a ? b : a + 10 } : null;
-let stopAt = null, rows = [], all = [], shown = '';
+const start = a >= 0 ? a : 0, passage = b > a ? { start: a, end: b } : null;
+let rows = [], all = [], shown = '', placing = false, moved = false, urlTimer;
 
-function playFrom(s, e) {
-  stopAt = e;
-  const run = () => { au.currentTime = Math.max(0, s); $('msg').textContent = ''; au.play().catch(e => { if (e.name !== 'AbortError') $('msg').textContent = '無法播放，請重新整理頁面再試一次。'; }); };
+// The address follows the listener, so it can be shared as it is
+function setUrl() {
+  clearTimeout(urlTimer);
+  urlTimer = setTimeout(() => history.replaceState(null, '', `${location.pathname}?t=${fmt(au.currentTime)}`), 200);
+}
+au.addEventListener('seeked', () => { if (placing) { placing = false; return; } moved = true; setUrl(); });
+au.addEventListener('pause', () => { if (moved || !passage) setUrl(); });
+
+// Put the player at the linked time; again on first play, for browsers that ignore it before then
+function place() { if (start && !moved && au.currentTime < start - 1) { placing = true; au.currentTime = start; } }
+au.addEventListener('loadedmetadata', place, { once: true });
+au.addEventListener('playing', place, { once: true });
+if (au.readyState) place();
+
+function playFrom(s) {
+  const run = () => { moved = true; $('msg').textContent = ''; au.currentTime = s; au.play().catch(e => { if (e.name !== 'AbortError') $('msg').textContent = '無法播放，請重新整理頁面再試一次。'; }); };
   if (au.readyState) run(); else { au.addEventListener('loadedmetadata', run, { once: true }); au.load(); }
 }
-if (clip) {
-  $('clip').hidden = false;
-  $('when').textContent = `${fmt(clip.start)} – ${fmt(clip.end)}`;
-  $('play').onclick = () => playFrom(clip.start, clip.end);
-  $('wide').onclick = () => playFrom(clip.start - 15, clip.end + 15);
-  au.addEventListener('loadedmetadata', () => { if (!au.currentTime) au.currentTime = clip.start; }, { once: true });
-}
-$('back').onclick = () => { stopAt = null; au.currentTime = Math.max(0, au.currentTime - 10); };
-$('fwd').onclick = () => { stopAt = null; au.currentTime += 10; };
+$('back').onclick = () => { au.currentTime = Math.max(0, au.currentTime - 10); };
+$('fwd').onclick = () => { au.currentTime += 10; };
 $('link').onclick = async () => {
   const u = `${location.origin}${location.pathname}?t=${fmt(au.currentTime)}`;
   $('msg').textContent = u;
@@ -94,19 +91,13 @@ $('link').onclick = async () => {
 au.addEventListener('error', () => { $('msg').textContent = '錄音載入失敗，請檢查網路後重新整理頁面。'; });
 function tick() {
   const t = au.currentTime;
-  if (stopAt !== null && t >= stopAt) { stopAt = null; au.pause(); }
-  if (clip) {
-    const now = !au.paused && t >= clip.start && t < clip.end;
-    if ($('clip').classList.toggle('now', now) !== tick.now) { tick.now = now; $('state').textContent = now ? '現在播放的就是這一段' : '請聽這一段，告訴分享給你的人：是誰在說話？'; }
-  }
   follow(t);
   for (const r of rows) { const now = t >= r.l.start && t < r.l.end; if (now !== r.now) { r.now = now; r.e.classList.toggle('on', now); } }
 }
 // Text around the current time. Follows playback, dragging the slider and jumping, also while paused.
 function follow(t) {
   if (!all.length) return;
-  // wait for the audio so a shared link starts at its own moment
-  if (clip && !au.readyState) t = clip.start;
+  if (!au.readyState) t = start; // audio not loaded yet
   let i = all.findIndex(l => l.end > t); if (i < 0) i = all.length - 1;
   const from = Math.max(0, i - 3), near = all.slice(from, i + 7).filter(l => Math.abs(l.start - t) < 60), key = near.map(l => l.start).join();
   if (key === shown) return;
@@ -114,14 +105,14 @@ function follow(t) {
   const box = $('near'), old = box.contains(document.activeElement);
   box.replaceChildren(); rows = rows.filter(r => r.main);
   draw(box, near, false);
-  if (old) $('play').focus({ preventScroll: true });
-  $('note').textContent = (clip && near.some(inClip) ? '左邊有色條的是分享的那一段。' : '') + (near.some(l => !l.status) ? '綠底是已校對。' : '')
+  if (old) au.focus({ preventScroll: true });
+  $('note').textContent = (near.some(inPassage) ? '左邊有色條的是分享的那一段。' : '') + (near.some(l => !l.status) ? '綠底是已校對。' : '')
     + (near.some(l => l.status === 'unreviewed') ? '「未校對」的文字是電腦自動產生的，可能有錯，請以錄音為準。' : '') + (near.length ? '' : '這裡沒有逐字稿，請直接聽錄音。');
 }
-setInterval(tick, 100); // keeps the stop point working in a background tab
+setInterval(tick, 100);
 
-// at least half of the line (or of a very short clip) falls inside the shared range
-const inClip = l => clip && Math.min(l.end, clip.end) - Math.max(l.start, clip.start) >= Math.min(l.end - l.start, clip.end - clip.start) / 2;
+// at least half of the line (or of a very short passage) falls inside the shared passage
+const inPassage = l => passage && Math.min(l.end, passage.end) - Math.max(l.start, passage.start) >= Math.min(l.end - l.start, passage.end - passage.start) / 2;
 function draw(box, lines, gaps) {
   let who = null, end = 0;
   for (const l of lines) {
@@ -129,12 +120,12 @@ function draw(box, lines, gaps) {
     const name = l.status === 'unreviewed' ? '（說話者未標示）' : l.speaker || '（說話者待確認）';
     if (name !== who) { const p = document.createElement('p'); p.className = 'who'; p.textContent = name + '：'; box.append(p); who = name; }
     const e = document.createElement('div'), t = document.createElement('button'), x = document.createElement('span');
-    e.className = 'line'; t.textContent = fmt(l.start); t.setAttribute('aria-label', `從 ${fmt(l.start)} 播放`); t.onclick = () => playFrom(l.start, null); x.textContent = l.text;
+    e.className = 'line'; t.textContent = fmt(l.start); t.setAttribute('aria-label', `從 ${fmt(l.start)} 播放`); t.onclick = () => playFrom(l.start); x.textContent = l.text;
     const tag = { inprogress: '校對中', unsure: '不確定', unreviewed: '未校對' }[l.status];
     if (tag) { const g = document.createElement('span'); g.className = l.status === 'unreviewed' ? 'tag raw' : 'tag'; g.textContent = tag; x.append(g); }
     e.append(t, x); box.append(e); rows.push({ l, e, main: gaps });
     if (!l.status) e.classList.add('ok');
-    if (inClip(l)) e.classList.add('hit');
+    if (inPassage(l)) e.classList.add('hit');
     end = Math.max(end, l.end);
   }
 }
