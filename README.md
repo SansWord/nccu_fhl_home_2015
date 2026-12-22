@@ -1,6 +1,10 @@
 # 政大信望愛之家變賣爭議 - 說明會逐字稿
 
-Recording and transcript of the information session (說明會) on what to do with 政大信望愛之家 (the NCCU fellowship house), held on **2015-03-22** at the house.
+> 因為人所做的事，連一切隱藏的事，無論是善是惡，神都必審問。
+>
+> — 傳道書 第 12 章 14 節
+
+This project keeps a record of the information session (說明會) on what to do with 政大信望愛之家 (the NCCU fellowship house), held on **2015-03-22** at the house: the recording of the session and its transcript.
 
 Site: https://sansword.io/nccu_fhl_home_2015/ (currently a "coming soon" page)
 
