@@ -28,8 +28,14 @@
   .line { display: grid; grid-template-columns: 5rem 1fr; gap: .5rem; padding: .1rem .4rem; border-radius: 6px; }
   .line button { border: 0; background: none; padding: 0; min-height: 0; text-align: left; color: #6b6560; font-size: .85rem; font-variant-numeric: tabular-nums; text-decoration: underline; text-underline-offset: 3px; }
   .line.hit { background: #f4e7cf; }
-  .line.on { box-shadow: inset 3px 0 #8a5a14; }
+  .line.ok { background: #e3f3e6; }
+  .line.hit { box-shadow: inset 4px 0 #8a5a14; }
+  .line.on span:not(.tag) { text-decoration: underline; text-decoration-color: #8a5a14; text-decoration-thickness: 2px; text-underline-offset: 5px; }
   .tag { font-size: .78rem; color: #7a4d0c; border: 1px solid #d9b77e; border-radius: 999px; padding: 0 .5rem; margin-left: .5rem; white-space: nowrap; }
+  .tag.raw { color: #6b6560; border-color: #cfc8ba; }
+  #near { margin-top: .8rem; }
+  #near .line { color: #6b6560; }
+  #near .line.hit { color: #2a2a2a; }
   .skip { color: #6b6560; font-size: .9rem; border-top: 1px dashed #d9d3c7; margin: 1.2rem 0; padding-top: .3rem; }
 </style>
 </head>
@@ -40,6 +46,7 @@
     <p id="when"></p>
     <p id="state">請聽這一段，告訴分享給你的人：是誰在說話？</p>
     <div class="bar"><button id="play">播放這一段</button><button id="wide">連同前後 15 秒一起聽</button></div>
+    <div id="near"></div>
     <p class="soft" id="note"></p>
   </section>
   <div class="player">
@@ -58,7 +65,7 @@ const parse = s => /^\d+(:\d{1,2}){0,2}(\.\d+)?$/.test(s) ? s.split(':').reduce(
 // ?t=1:15:57 or ?t=1:15:57-1:16:05
 const [a, b] = (new URLSearchParams(location.search).get('t') || '').split('-').map(parse);
 const clip = a >= 0 ? { start: a, end: b > a ? b : a + 10 } : null;
-let stopAt = null, rows = [], on = null;
+let stopAt = null, rows = [];
 
 function playFrom(s, e) {
   stopAt = e;
@@ -88,30 +95,42 @@ function tick() {
     const now = !au.paused && t >= clip.start && t < clip.end;
     if ($('clip').classList.toggle('now', now) !== tick.now) { tick.now = now; $('state').textContent = now ? '現在播放的就是這一段' : '請聽這一段，告訴分享給你的人：是誰在說話？'; }
   }
-  const r = au.paused ? on : rows.find(r => t >= r.l.start && t < r.l.end);
-  if (r !== on) { on?.e.classList.remove('on'); r?.e.classList.add('on'); on = r; }
+  if (!au.paused) for (const r of rows) { const now = t >= r.l.start && t < r.l.end; if (now !== r.now) { r.now = now; r.e.classList.toggle('on', now); } }
 }
 setInterval(tick, 100); // keeps the stop point working in a background tab
 
-function draw(lines) {
-  const box = $('text'); let who = null, end = 0;
+// at least half of the line (or of a very short clip) falls inside the shared range
+const inClip = l => clip && Math.min(l.end, clip.end) - Math.max(l.start, clip.start) >= Math.min(l.end - l.start, clip.end - clip.start) / 2;
+function draw(box, lines, gaps) {
+  let who = null, end = 0;
   for (const l of lines) {
-    if (l.start - end > 10) { const p = document.createElement('p'); p.className = 'skip'; p.textContent = `${fmt(end)} – ${fmt(l.start)} 尚未校對`; box.append(p); who = null; }
-    if (l.speaker !== who) { const p = document.createElement('p'); p.className = 'who'; p.textContent = (l.speaker || '（說話者待確認）') + '：'; box.append(p); who = l.speaker; }
+    if (gaps && l.start - end > 10) { const p = document.createElement('p'); p.className = 'skip'; p.textContent = `${fmt(end)} – ${fmt(l.start)} 尚未校對`; box.append(p); who = null; }
+    const name = l.status === 'unreviewed' ? '（說話者未標示）' : l.speaker || '（說話者待確認）';
+    if (name !== who) { const p = document.createElement('p'); p.className = 'who'; p.textContent = name + '：'; box.append(p); who = name; }
     const e = document.createElement('div'), t = document.createElement('button'), x = document.createElement('span');
     e.className = 'line'; t.textContent = fmt(l.start); t.setAttribute('aria-label', `從 ${fmt(l.start)} 播放`); t.onclick = () => playFrom(l.start, null); x.textContent = l.text;
-    const tag = { inprogress: '校對中', unsure: '不確定' }[l.status];
-    if (tag) { const g = document.createElement('span'); g.className = 'tag'; g.textContent = tag; x.append(g); }
+    const tag = { inprogress: '校對中', unsure: '不確定', unreviewed: '未校對' }[l.status];
+    if (tag) { const g = document.createElement('span'); g.className = l.status === 'unreviewed' ? 'tag raw' : 'tag'; g.textContent = tag; x.append(g); }
     e.append(t, x); box.append(e); rows.push({ l, e });
-    if (clip && l.start < clip.end && l.end > clip.start) e.classList.add('hit');
+    if (!l.status) e.classList.add('ok');
+    if (inClip(l)) e.classList.add('hit');
     end = Math.max(end, l.end);
   }
 }
-fetch('transcript.json', { cache: 'no-cache' }).then(r => { if (!r.ok) throw 0; return r.json(); }).then(d => {
-  $('info').textContent = d.lines.length ? '這裡只列出校對過或校對中的部分，標示「校對中」或「不確定」的句子可能還會修改。點時間可以從那裡開始聽。' : '逐字稿還在校對，目前可以先聽錄音。';
-  draw(d.lines);
-  if (clip && !document.querySelector('.hit')) $('note').textContent = '這一段的逐字稿還沒開始校對，請直接聽錄音。';
+const load = f => fetch(f, { cache: 'no-cache' }).then(r => { if (!r.ok) throw 0; return r.json(); });
+const official = load('transcript.json');
+official.then(d => {
+  $('info').textContent = d.lines.length ? '這裡只列出校對過或校對中的部分。綠底是已校對，標示「校對中」或「不確定」的句子可能還會修改。點時間可以從那裡開始聽。' : '逐字稿還在校對，目前可以先聽錄音。';
+  draw($('text'), d.lines, true);
 }).catch(() => { $('info').textContent = '逐字稿載入失敗，仍然可以聽錄音。'; });
+// Shared link: text around that moment, including automatic text that nobody has checked yet
+if (clip) Promise.allSettled([official, load('draft.json')]).then(([o, r]) => {
+  const near = [...(o.value?.lines || []), ...(r.value?.lines || []).map(l => ({ ...l, status: 'unreviewed' }))]
+    .filter(l => l.end > clip.start - 15 && l.start < clip.end + 15).sort((x, y) => x.start - y.start);
+  draw($('near'), near, false);
+  $('note').textContent = !near.length ? '這一段沒有逐字稿，請直接聽錄音。'
+    : near.some(l => l.status === 'unreviewed') ? '左邊有色條的是分享的這一段，綠底是已校對。「未校對」的文字是電腦自動產生的，可能有錯，請以錄音為準。' : '左邊有色條的是分享的這一段，綠底是已校對。';
+});
 </script>
 </body>
 </html>

@@ -7,7 +7,8 @@ TRANSCRIPT is Whisper JSON ({"segments": [...]}) or .srt, and is never modified.
 Edits autosave to the state file (default: TRANSCRIPT with .review.json), which is
 reopened on the next run. Export writes .txt and .srt next to the state file.
 
---publish-to FILE adds a Publish button, which writes all lines except unreviewed ones to FILE.
+--publish-to FILE adds a Publish button, which writes all lines except unreviewed ones to FILE,
+and the unreviewed ones, without speakers, to draft.json beside it (shown only for shared links).
 --share-url URL adds a Copy link button, which makes URL?t=START-END links.
 """
 import argparse, json, mimetypes, os, re, shutil, sys, threading, time, webbrowser
@@ -113,6 +114,19 @@ def official(lines):
         for l in lines if l["status"] != "unreviewed" and l["text"]]}
 
 
+def unreviewed(lines):
+    """Automatic text nobody has checked. Speakers are left out: they are only guesses."""
+    return {"version": 1, "lines": [{"start": l["start"], "end": l["end"], "text": l["text"]}
+                                    for l in lines if l["status"] == "unreviewed" and l["text"]]}
+
+
+def write_lines(path, data):
+    tmp = path.with_name(path.name + ".tmp")
+    rows = ",\n".join(json.dumps(l, ensure_ascii=False) for l in data["lines"])
+    tmp.write_text('{"version": 1, "lines": [\n' + rows + "\n]}\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
 # ---------- storage ----------
 class Conflict(Exception):
     pass
@@ -157,13 +171,11 @@ class Store:
 
     def publish(self, target):
         with self.lock:
-            data = official(self.state["lines"])
+            data, rest = official(self.state["lines"]), unreviewed(self.state["lines"])
         target = Path(target)
         target.parent.mkdir(parents=True, exist_ok=True)
-        tmp = target.with_name(target.name + ".tmp")
-        rows = ",\n".join(json.dumps(l, ensure_ascii=False) for l in data["lines"])
-        tmp.write_text('{"version": 1, "lines": [\n' + rows + "\n]}\n", encoding="utf-8")
-        os.replace(tmp, target)
+        write_lines(target, data)
+        write_lines(target.with_name("draft.json"), rest)
         return {"lines": len(data["lines"]), "open": sum("status" in l for l in data["lines"]), "file": str(target)}
 
     def export(self):
@@ -302,7 +314,7 @@ button{cursor:pointer}button:hover{border-color:var(--acc)}:focus-visible{outlin
 progress{width:160px;accent-color:var(--ok)}#save{margin-left:auto;color:var(--mute)}#save.err{color:var(--bad);font-weight:600}
 #list{overflow:auto;padding:8px 16px 50vh;position:relative}
 .row{display:grid;grid-template-columns:74px 92px 1fr 104px;gap:10px;align-items:start;padding:5px 8px;border-radius:6px;border-left:3px solid transparent;content-visibility:auto;contain-intrinsic-size:auto 36px}
-.row.sel{background:var(--sel)}.row.cur{border-left-color:var(--acc)}.row.playing .t{color:var(--acc);font-weight:600}
+.row.reviewed{background:light-dark(#e3f3e6,#1d3527)}.row.sel{background:var(--sel)}.row.cur{border-left-color:var(--acc)}.row.playing .t{color:var(--acc);font-weight:600}.row.playing .txt{text-decoration:underline;text-decoration-color:var(--acc);text-decoration-thickness:2px;text-underline-offset:5px}
 .t{font-variant-numeric:tabular-nums;color:var(--mute);border:0;background:none;padding:2px 0;text-align:left}
 .who{font-size:14px;padding-top:1px}.who.none{color:var(--warn)}.txt{font-size:17px;white-space:pre-wrap;overflow-wrap:anywhere}
 textarea{font:inherit;font-size:17px;width:100%;color:inherit;background:var(--panel);border:1px solid var(--acc);border-radius:4px;padding:2px 6px;resize:none;field-sizing:content;min-height:34px}
@@ -315,7 +327,7 @@ kbd{font:12px ui-monospace,monospace;border:1px solid var(--line);border-radius:
 </style></head><body>
 <header><div class="bar"><audio id="au" src="/audio" controls preload="metadata"></audio>
 <label>Speed <select id="rate"><option>0.5<option>0.75<option selected>1<option>1.25<option>1.5<option>2</select></label>
-<label><input type="checkbox" id="stop" checked> Stop after each line</label></div>
+<label title="Play on without pausing after each line"><input type="checkbox" id="keep"> Keep playing (<kbd>C</kbd>)</label></div>
 <div class="bar"><progress id="pg" value="0" max="1" aria-label="Lines reviewed"></progress><span id="cnt"></span>
 <label>Show <select id="flt"><option value="all">All lines<option value="unreviewed">Unreviewed<option value="inprogress">In progress<option value="unsure">Unsure<option value="nospk">No speaker<option value="low">Low confidence</select></label>
 <input id="q" type="search" placeholder="Search text or speaker" aria-label="Search">
@@ -328,7 +340,7 @@ kbd{font:12px ui-monospace,monospace;border:1px solid var(--line);border-radius:
 <h2>Keys</h2><dl>
 <dt><kbd>Enter</kbd></dt><dd>Mark reviewed, go to next</dd><dt><kbd>E</kbd></dt><dd>Edit text (<kbd>Esc</kbd> to leave)</dd>
 <dt><kbd>1</kbd>–<kbd>9</kbd></dt><dd>Set speaker; <kbd>0</kbd> clears</dd><dt><kbd>P</kbd></dt><dd>Same speaker as line above</dd>
-<dt><kbd>Space</kbd></dt><dd>Play / pause</dd><dt><kbd>R</kbd></dt><dd>Replay line</dd><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Back / forward 2 s</dd>
+<dt><kbd>Space</kbd></dt><dd>Play / pause</dd><dt><kbd>C</kbd></dt><dd>Keep playing on / off</dd><dt><kbd>G</kbd></dt><dd>Select the line now playing</dd><dt><kbd>R</kbd></dt><dd>Replay line</dd><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Back / forward 2 s</dd>
 <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move; hold <kbd>Shift</kbd> to select several lines, then set their speaker</dd>
 <dt><kbd>U</kbd></dt><dd>Mark unsure</dd><dt><kbd>X</kbd></dt><dd>Split at text cursor, or at playback position</dd><dt><kbd>M</kbd></dt><dd>Merge with next</dd><dt><kbd>I</kbd></dt><dd>Insert line after</dd>
 <dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Set line start / end to now</dd><dt><kbd>Delete</kbd></dt><dd>Delete line</dd><dt><kbd>L</kbd></dt><dd>Copy a public link to the selected lines</dd><dt><kbd>⌘Z</kbd></dt><dd>Undo</dd></dl>
@@ -364,6 +376,7 @@ function flush(){clearTimeout(typed);const t=editing&&list.querySelector('textar
 function leave(){flush();if(editing){editing=false;render()}}
 
 function build(l){let e=els.get(l.id);if(!e){e=el('div','row');e.dataset.id=l.id;els.set(l.id,e)}
+ e.classList.toggle('reviewed',l.status==='reviewed');
  const i=e._i,isCur=i===sel,ed=isCur&&editing;
  if(ed&&e._ed){e._line=l;const a=e.querySelector('textarea');if(norm(a.value)!==l.text)a.value=l.text;e.children[1].textContent=l.speaker||'No speaker';e.children[1].className='who'+(l.speaker?'':' none');stat(e.children[3],l);return e}
  e._line=l;e._cur=isCur;e._ed=ed;
@@ -398,12 +411,12 @@ $('spform').onsubmit=e=>{e.preventDefault();const n=$('spname').value.replace(/[
 function show(){const e=els.get(cur().id);if(e&&e.isConnected)e.scrollIntoView({block:'nearest'});if(editing){const t=e.querySelector('textarea');if(t&&document.activeElement!==t){t.focus({preventScroll:true});t.setSelectionRange(t.value.length,t.value.length)}}}
 function go(i,{extend=false,play=false,cue=true}={}){flush();sel=Math.max(0,Math.min(S.lines.length-1,i));if(!extend)anchor=sel;render();show();if(play)playLine();else if(cue&&au.paused)au.currentTime=cur().start}
 function step(d,from=sel){for(let i=from+d;i>=0&&i<S.lines.length;i+=d)if(match(S.lines[i]))return i;return -1}
-function playLine(){const l=cur();au.currentTime=Math.max(0,l.start-.1);stopAt=$('stop').checked?l.end+.15:null;au.play()}
-function toggle(){if(!au.paused)return au.pause();const l=cur(),t=au.currentTime;if(!$('stop').checked){stopAt=null;au.play()}else if(t>=l.start-.2&&t<l.end-.05){stopAt=l.end+.15;au.play()}else playLine()}
+function playLine(){const l=cur();au.currentTime=Math.max(0,l.start-.1);stopAt=$('keep').checked?null:l.end+.15;au.play()}
+function toggle(){if(!au.paused)return au.pause();const l=cur(),t=au.currentTime;if($('keep').checked){stopAt=null;au.play()}else if(t>=l.start-.2&&t<l.end-.05){stopAt=l.end+.15;au.play()}else playLine()}
 function speaker(s){flush();const [a,b]=range(),n=S.lines.slice();let k=0;for(let i=a;i<=b;i++)if((i===sel||match(n[i]))&&n[i].speaker!==s){n[i]={...n[i],speaker:s};k++}if(k)commit(n);say(b>a?`Set speaker on ${k} lines.`:'');show()}
 const uid=()=>Math.max(...S.lines.map(l=>l.id))+1,r2=x=>Math.round(x*100)/100;
 const C={
- done(){flush();const n=step(1);patch(sel,{status:'reviewed'});if(n>=0)go(n,{play:true});else say('No more lines in this view.')},
+ done(){flush();const n=step(1);patch(sel,{status:'reviewed'});if(n>=0)go(n,{play:!($('keep').checked&&!au.paused)});else say('No more lines in this view.')},
  unsure(){flush();patch(sel,{status:cur().status==='unsure'?pending(cur()).status:'unsure'})},
  same(){if(sel>0)speaker(S.lines[sel-1].speaker)},
  split(){const t=editing&&list.querySelector('textarea');let pos=t?t.selectionStart:null;if(t&&t.value!==t.value.trimStart())pos-=t.value.length-t.value.trimStart().length;flush();const l=cur(),d=l.end-l.start;
@@ -420,11 +433,13 @@ const C={
  del(){if(S.lines.length<2)return;editing=false;const a=S.lines.slice();a.splice(sel,1);const at=Math.min(sel,a.length-1);undo.push({lines:S.lines,speakers:S.speakers,sel});S={...S,lines:a};sel=anchor=at;changed();say('Line deleted. Undo brings it back.');show()},
  undo(){flush();const u=undo.pop();if(!u)return say('Nothing to undo.');editing=false;S={...S,lines:u.lines,speakers:u.speakers};sel=anchor=Math.min(u.sel,S.lines.length-1);changed();show()},
  async link(){if(!share)return;const [a,b]=range(),u=`${share}?t=${fmt(S.lines[a].start)}-${fmt(Math.ceil(Math.max(...S.lines.slice(a,b+1).map(l=>l.end))))}`;say('Link: '+u);try{await navigator.clipboard.writeText(u);say('Link copied: '+u)}catch{}},
+ keep(){$('keep').checked=!$('keep').checked;keepChanged()},
+ here(){if(playing>=0){leave();go(playing,{cue:false})}},
  edit(){editing=true;anchor=sel;render();show()},replay:playLine,play:toggle,
  back(){au.currentTime=Math.max(0,au.currentTime-2)},fwd(){au.currentTime+=2}};
 document.querySelectorAll('[data-c]').forEach(b=>{b.onmousedown=e=>e.preventDefault();b.onclick=()=>C[b.dataset.c]()});
 // e.code, so shortcuts work whichever input method (e.g. Zhuyin) is active
-const K={Enter:'done',KeyE:'edit',KeyP:'same',Space:'play',KeyR:'replay',ArrowLeft:'back',ArrowRight:'fwd',KeyU:'unsure',KeyX:'split',KeyM:'merge',KeyI:'insert',KeyL:'link',BracketLeft:'setstart',BracketRight:'setend'};
+const K={Enter:'done',KeyE:'edit',KeyP:'same',Space:'play',KeyR:'replay',ArrowLeft:'back',ArrowRight:'fwd',KeyU:'unsure',KeyX:'split',KeyM:'merge',KeyI:'insert',KeyL:'link',KeyC:'keep',KeyG:'here',BracketLeft:'setstart',BracketRight:'setend'};
 document.addEventListener('keydown',e=>{if(!S)return;const T=e.target,ta=T.tagName==='TEXTAREA';
  if(e.isComposing||(ta&&e.keyCode===229))return;
  if(!ta&&(T.tagName==='INPUT'&&T.type!=='checkbox'||T.tagName==='SELECT'))return;
@@ -441,7 +456,9 @@ list.addEventListener('click',e=>{const r=e.target.closest('.row');if(!r||e.targ
  if(i!==sel)leave();go(i,{extend:e.shiftKey,play:e.target.classList.contains('t')});if(document.activeElement.tagName==='BUTTON')document.activeElement.blur()});
 list.addEventListener('mousedown',e=>{if(e.shiftKey&&e.target.tagName!=='TEXTAREA')e.preventDefault()});
 list.addEventListener('dblclick',e=>{if(e.target.closest('.txt')&&e.target.tagName!=='TEXTAREA')C.edit()});
-$('rate').onchange=e=>{au.playbackRate=+e.target.value;e.target.blur()};$('stop').onchange=e=>{stopAt=e.target.checked&&!au.paused?cur().end+.15:null;e.target.blur()};
+$('rate').onchange=e=>{au.playbackRate=+e.target.value;e.target.blur()};
+function keepChanged(){const k=$('keep').checked;try{localStorage.keepPlaying=k?'1':''}catch{}stopAt=null;if(!k&&!au.paused&&playing>=0){stopAt=S.lines[playing].end+.15;if(!editing)go(playing,{cue:false})}say(k?'Keep playing is on. Enter approves the selected line; the audio carries on.':'Playback stops after each line.')}
+$('keep').onchange=e=>{keepChanged();e.target.blur()};try{$('keep').checked=!!localStorage.keepPlaying}catch{}
 $('flt').onchange=e=>{leave();e.target.blur();const i=match(cur())?sel:step(1,-1);if(i>=0)go(i);else{render();say('No lines match this view.')}};
 $('q').oninput=()=>{leave();render()};$('q').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();e.stopPropagation();e.target.blur();const i=match(cur())?sel:step(1,-1);if(i>=0)go(i);else say('No lines match this search.')}};
 $('nextun').onclick=e=>{e.target.blur();const n=S.lines.length;for(let k=1;k<=n;k++){const i=(sel+k)%n;if(S.lines[i].status==='unreviewed'){go(i);return}}say('No unreviewed lines left. Check In progress and Unsure under Show.')};
@@ -452,7 +469,7 @@ $('exp').onclick=async e=>{e.target.blur();if(!await settled())return say('Expor
  try{const r=await(await fetch('/export',{method:'POST',headers:{'X-Review':'1'}})).json();if(r.error)throw Error(r.error);say(`Exported${r.open?` as a draft: ${r.open} lines still need review or a speaker`:''}. ${r.files.join('  ')}`)}catch(x){say('Export failed: '+x.message)}};
 function tick(){if(!au.paused&&S){const t=au.currentTime;if(stopAt!==null&&t>=stopAt){au.pause();stopAt=null}
  let lo=0,hi=S.lines.length-1,i=-1;while(lo<=hi){const m=lo+hi>>1;if(S.lines[m].start<=t){i=m;lo=m+1}else hi=m-1}
- if(i!==playing){list.querySelector('.playing')?.classList.remove('playing');if(i>=0)els.get(S.lines[i].id)?.classList.add('playing');playing=i;if(!$('stop').checked&&!editing&&i>=0&&match(S.lines[i])){sel=anchor=i;render();show()}}}
+ if(i!==playing){list.querySelector('.playing')?.classList.remove('playing');if(i>=0)els.get(S.lines[i].id)?.classList.add('playing');playing=i;if($('keep').checked&&!editing&&i>=0){const e=els.get(S.lines[i].id);if(e?.isConnected)e.scrollIntoView({block:'nearest'})}}}
  requestAnimationFrame(tick)}
 fetch('/data').then(r=>r.json()).then(d=>{S={lines:d.lines,speakers:d.speakers};rev=d.rev;share=d.share;$('lnk').hidden=!share;$('pub').hidden=!d.canPublish;document.title='Review: '+d.audio;const i=S.lines.findIndex(l=>l.status==='unreviewed');sel=anchor=Math.max(0,i);render();show();
  const cue=()=>au.currentTime=cur().start;au.readyState?cue():au.addEventListener('loadedmetadata',cue,{once:true});status('All changes saved');tick()}).catch(e=>status('Could not load the transcript: '+e.message,1));

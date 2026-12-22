@@ -13,7 +13,7 @@ Record of the 2015-03-22 information session (說明會) about 政大信望愛�
 
 - A full auto-generated draft (Whisper text, pyannote speakers) covers the whole recording. It is unreviewed, including the segment transcribed earlier.
 - `tools/review.sh` opens the local review tool. Drafts and edits live in `_work/` (git-ignored, only on the owner's Mac); never commit them or edit `_work/review/full.review.json` while the tool is running.
-- Only the owner changes a line's status. The tool's Publish button writes reviewed, in-progress and unsure lines to `listen/transcript.json` (the last two marked, shown as 校對中 / 不確定); unreviewed lines are never published. Don't write that file any other way.
+- Only the owner changes a line's status. The tool's Publish button writes reviewed, in-progress and unsure lines to `listen/transcript.json` (the last two marked, shown as 校對中 / 不確定); unreviewed lines never go there. They go to `listen/draft.json` without speaker names, shown only around a shared time and marked 未校對. `tools/publish.sh` writes, commits and pushes both files; don't write them any other way.
 - `listen/` is the public read-only page. Share links look like `https://sansword.io/nccu_fhl_home_2015/listen/?t=1:15:57-1:16:05`; keep that format and path working.
 - Tests: `python3 tools/test_review_transcript.py`.
 

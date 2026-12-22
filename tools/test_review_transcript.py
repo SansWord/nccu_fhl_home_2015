@@ -34,6 +34,7 @@ class Publish(unittest.TestCase):
             st.publish(out)
             self.assertEqual(json.loads(out.read_text(encoding="utf-8"))["lines"],
                 [dict(start=1, end=2, speaker="沈正", text="甲"), dict(start=1, end=2, speaker="沈正", text="丙", status="unsure"), dict(start=1, end=2, speaker="", text="丁")])
+            self.assertEqual(json.loads((out.parent/"draft.json").read_text(encoding="utf-8"))["lines"], [dict(start=1, end=2, text="乙")])
 
 class InProgress(unittest.TestCase):
     def test_edited_lines_become_in_progress(self):
