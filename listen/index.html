@@ -3,14 +3,32 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>聽錄音 - 政大信望愛之家說明會</title>
+<title>政大信望愛之家說明會錄音（2015-03-22）</title>
+<meta name="description" content="2015 年 3 月 22 日在政大信望愛之家舉行的說明會，現場錄音與逐字稿。">
+<!-- No og:url or canonical link: they would make shared ?t= links lose their time -->
+<meta property="og:type" content="website">
+<meta property="og:locale" content="zh_TW">
+<meta property="og:site_name" content="sansword.io">
+<meta property="og:title" content="政大信望愛之家說明會錄音（2015-03-22）">
+<meta property="og:description" content="因為人所做的事，連一切隱藏的事，無論是善是惡，神都必審問。— 傳道書 12:14｜當時在政大信望愛之家舉行的說明會，現場錄音與逐字稿。">
+<meta property="og:image" content="https://sansword.io/nccu_fhl_home_2015/listen/share.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="傳道書 12:14 經文，以及「政大信望愛之家說明會現場錄音，2015 年 3 月 22 日」">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="robots" content="noindex">
 <style>
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
   body { margin: 0; font: 17px/1.7 -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Segoe UI", sans-serif; background: #faf9f7; color: #2a2a2a; }
   main { max-width: 42rem; margin: 0 auto; padding: 1.5rem 1.25rem 6rem; }
-  h1 { font-size: 1.2rem; font-weight: 600; margin: 0 0 1rem; line-height: 1.5; }
+  h1 { font-size: 1.2rem; font-weight: 600; margin: 0 0 .2rem; line-height: 1.5; }
+  .about { margin-bottom: 1rem; }
+  .verse { margin: 0 0 1.25rem; padding: .9rem 0; border-top: 1px solid #e4dfd4; border-bottom: 1px solid #e4dfd4; text-align: center; }
+  .verse p { margin: 0; font-family: "Songti TC", "Noto Serif TC", serif; font-size: 1.1rem; line-height: 1.8; color: #3d3833; }
+  .verse span { display: inline-block; }
+  .verse cite { display: block; margin-top: .3rem; font-style: normal; font-size: .85rem; color: #6b6560; }
   h2 { font-size: 1.05rem; margin: 2rem 0 .5rem; }
   p { margin: .25rem 0; }
   .soft { color: #6b6560; font-size: .95rem; }
@@ -54,7 +72,12 @@
 </head>
 <body>
 <main>
-  <h1>政大信望愛之家說明會錄音（2015-03-22）</h1>
+  <blockquote class="verse">
+    <p><span><span>因為人所做的事，</span><span>連一切隱藏的事，</span></span><span><span>無論是善是惡，</span><span>神都必審問。</span></span></p>
+    <cite>— 傳道書 第 12 章 14 節</cite>
+  </blockquote>
+  <h1>政大信望愛之家說明會錄音</h1>
+  <p class="soft about">2015 年 3 月 22 日在政大信望愛之家舉行的說明會，現場錄音與逐字稿。</p>
   <div class="player">
     <audio id="au" src="../raw_audio_files/total.m4a" controls preload="metadata"></audio>
     <div class="bar"><button id="back">倒退 10 秒</button><button id="fwd">前進 10 秒</button><button id="link">複製目前時間的連結</button></div>
@@ -159,11 +182,12 @@ function tick() {
   for (const r of rows) { const now = t >= r.l.start && t < r.l.end; if (now !== r.now) { r.now = now; r.e.classList.toggle('on', now); } }
 }
 // Text around the current time. Follows playback, dragging the slider and jumping, also while paused.
+const phone = matchMedia('(max-width: 640px)'); // less room above the bottom controls
 function follow(t) {
   if (!all.length) return;
   if (!au.readyState) t = start; // audio not loaded yet
   let i = all.findIndex(l => l.end > t); if (i < 0) i = all.length - 1;
-  const from = Math.max(0, i - 3), near = all.slice(from, i + 7).filter(l => Math.abs(l.start - t) < 60), key = near.map(l => l.start).join();
+  const from = Math.max(0, i - (phone.matches ? 1 : 3)), near = all.slice(from, i + 7).filter(l => Math.abs(l.start - t) < 60), key = near.map(l => l.start).join();
   if (key === shown) return;
   shown = key;
   const box = $('near'), old = box.contains(document.activeElement);
