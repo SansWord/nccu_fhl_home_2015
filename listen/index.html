@@ -2,7 +2,7 @@
 <html lang="zh-Hant-TW">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>聽錄音 - 政大信望愛之家說明會</title>
 <meta name="robots" content="noindex">
 <style>
@@ -33,6 +33,22 @@
   #near .line { color: #6b6560; }
   #near .line.hit, #near .line.on { color: #2a2a2a; }
   #near .line.on { font-weight: 600; }
+  #dock { display: none; }
+  @media (max-width: 640px) {
+    .player { display: none; }
+    main { padding-bottom: calc(12rem + env(safe-area-inset-bottom)); }
+    #near { min-height: 0; }
+    .line { grid-template-columns: 4.2rem 1fr; padding: .3rem .4rem; }
+    .line button { min-height: 2.2rem; align-self: start; }
+    .line > span { padding-top: .25rem; }
+    #dock { display: block; position: fixed; inset: auto 0 0; z-index: 2; background: #fff; border-top: 1px solid #d9d3c7; box-shadow: 0 -2px 12px rgb(0 0 0 / .08); padding: .5rem 1rem calc(.6rem + env(safe-area-inset-bottom)); }
+    #seek { width: 100%; height: 32px; margin: 0; accent-color: #6f460c; touch-action: none; }
+    .times { display: flex; justify-content: space-between; font-size: .85rem; color: #6b6560; font-variant-numeric: tabular-nums; line-height: 1.2; }
+    .keys { display: grid; grid-template-columns: 1fr 1fr 1.5fr 1fr 1fr; gap: .4rem; align-items: center; margin-top: .4rem; }
+    .keys button { min-height: 48px; padding: 0; white-space: nowrap; font-size: .95rem; touch-action: manipulation; }
+    #toggle { background: #6f460c; border-color: #6f460c; color: #fff; min-height: 56px; font-size: 1.1rem; font-weight: 600; }
+    #dockmsg:not(:empty) { margin-top: .4rem; overflow-wrap: anywhere; }
+  }
   .skip { color: #6b6560; font-size: .9rem; border-top: 1px dashed #d9d3c7; margin: 1.2rem 0; padding-top: .3rem; }
 </style>
 </head>
@@ -53,6 +69,18 @@
   <p class="soft" id="info">載入中…</p>
   <div id="text"></div>
 </main>
+<div id="dock" role="region" aria-label="播放控制">
+  <input id="seek" type="range" min="0" max="1" step="1" value="0" aria-label="播放位置">
+  <div class="times"><span id="now">0:00:00</span><span id="total"></span></div>
+  <div class="keys">
+    <button id="speed" aria-label="播放速度 1 倍">1×</button>
+    <button id="dback" aria-label="倒退 10 秒">−10 秒</button>
+    <button id="toggle">播放</button>
+    <button id="dfwd" aria-label="前進 10 秒">+10 秒</button>
+    <button id="share">分享</button>
+  </div>
+  <p class="soft" id="dockmsg" role="status"></p>
+</div>
 <script>
 const $ = i => document.getElementById(i), au = $('au');
 const fmt = s => { s = Math.floor(s); return `${s / 3600 | 0}:${String((s / 60 | 0) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
@@ -76,21 +104,57 @@ au.addEventListener('loadedmetadata', place, { once: true });
 au.addEventListener('playing', place, { once: true });
 if (au.readyState) place();
 
+function say(t) { $('msg').textContent = $('dockmsg').textContent = t; }
+function play() { say(''); au.play().catch(e => { if (e.name !== 'AbortError') say('無法播放，請重新整理頁面再試一次。'); }); }
+// Space plays and pauses, left and right arrows jump 10 seconds. A button reached with the Tab key keeps its own Space.
+addEventListener('keydown', e => {
+  if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  const d = { ArrowLeft: -10, ArrowRight: 10 }[e.code];
+  if (d) { e.preventDefault(); e.stopPropagation(); jump(d); return; }
+  if (e.code !== 'Space') return;
+  if (e.target.tagName === 'BUTTON') return;
+  e.preventDefault(); e.stopPropagation();
+  if (!e.repeat) au.paused ? play() : au.pause();
+}, true);
+// a mouse click or tap shouldn't leave the button holding the spacebar (detail is 0 for keyboard clicks)
+addEventListener('click', e => { if (e.detail) e.target.closest('button')?.blur(); });
+
 function playFrom(s) {
-  const run = () => { moved = true; $('msg').textContent = ''; au.currentTime = s; au.play().catch(e => { if (e.name !== 'AbortError') $('msg').textContent = '無法播放，請重新整理頁面再試一次。'; }); };
+  const run = () => { moved = true; au.currentTime = s; play(); };
   if (au.readyState) run(); else { au.addEventListener('loadedmetadata', run, { once: true }); au.load(); }
 }
-$('back').onclick = () => { au.currentTime = Math.max(0, au.currentTime - 10); };
-$('fwd').onclick = () => { au.currentTime += 10; };
-$('link').onclick = async () => {
-  const u = `${location.origin}${location.pathname}?t=${fmt(au.currentTime)}`;
-  $('msg').textContent = u;
-  try { await navigator.clipboard.writeText(u); $('msg').textContent = `已複製 ${fmt(au.currentTime)} 的連結`; }
-  catch { /* the link stays visible to copy by hand */ }
+const jump = d => { au.currentTime = Math.max(0, Math.min(au.duration || Infinity, au.currentTime + d)); };
+$('back').onclick = $('dback').onclick = () => jump(-10);
+$('fwd').onclick = $('dfwd').onclick = () => jump(10);
+const here = () => `${location.origin}${location.pathname}?t=${fmt(au.currentTime)}`;
+async function copy() {
+  const u = here(), t = fmt(au.currentTime);
+  say(u); // stays visible to copy by hand if copying is not allowed
+  try { await navigator.clipboard.writeText(u); say(`已複製 ${t} 的連結`); } catch { }
+}
+$('link').onclick = copy;
+
+// Bottom controls on phones
+$('share').onclick = async () => {
+  if (!navigator.share) return copy();
+  try { await navigator.share({ title: document.title, url: here() }); } catch (e) { if (e.name !== 'AbortError') copy(); }
 };
-au.addEventListener('error', () => { $('msg').textContent = '錄音載入失敗，請檢查網路後重新整理頁面。'; });
+$('toggle').onclick = () => au.paused ? play() : au.pause();
+const speeds = [1, 1.25, 1.5, 2, 0.75];
+$('speed').onclick = () => { au.playbackRate = speeds[(speeds.indexOf(au.playbackRate) + 1) % speeds.length]; };
+au.addEventListener('ratechange', () => { $('speed').textContent = `${au.playbackRate}×`; $('speed').setAttribute('aria-label', `播放速度 ${au.playbackRate} 倍`); });
+for (const e of ['play', 'pause', 'ended']) au.addEventListener(e, () => { $('toggle').textContent = au.paused ? '播放' : '暫停'; });
+au.addEventListener('loadedmetadata', setTotal); if (au.readyState) setTotal();
+function setTotal() { $('seek').max = Math.floor(au.duration); $('total').textContent = fmt(au.duration); }
+let drag = null; // while a finger is on the timeline, show that place; go there on release
+$('seek').oninput = () => { drag = Number($('seek').value); };
+$('seek').onchange = () => { au.currentTime = Number($('seek').value); drag = null; };
+for (const e of ['pointerup', 'pointercancel']) $('seek').addEventListener(e, () => setTimeout(() => { drag = null; }, 50)); // released where it began
+au.addEventListener('error', () => { say('錄音載入失敗，請檢查網路後重新整理頁面。'); });
 function tick() {
-  const t = au.currentTime;
+  const t = drag ?? (au.readyState ? au.currentTime : start);
+  if (drag === null) $('seek').value = t;
+  if ($('now').textContent !== fmt(t)) { $('now').textContent = fmt(t); $('seek').setAttribute('aria-valuetext', fmt(t)); }
   follow(t);
   for (const r of rows) { const now = t >= r.l.start && t < r.l.end; if (now !== r.now) { r.now = now; r.e.classList.toggle('on', now); } }
 }
