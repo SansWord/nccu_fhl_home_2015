@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 SPEAKERS = ["黃文楷", "沈正", "傅豐玲", "郭紹箕", "郭明璋", "張忠本", "劉徵茂", "(不確定)"]
-STATUSES = {"unreviewed", "inprogress", "reviewed", "unsure"}
+STATUSES = {"unreviewed", "inprogress", "speaker", "reviewed", "unsure"}  # speaker: name confirmed, text not checked
 LOW = 0.5
 TAG = re.compile(r"\(([^\s()：]{1,12})：\)|\(([^\s()：]{1,12}) (?=overlap)")
 
@@ -346,12 +346,12 @@ button{cursor:pointer}button:hover{border-color:var(--acc)}:focus-visible{outlin
 progress{width:160px;accent-color:var(--ok)}#save{margin-left:auto;color:var(--mute)}#save.err{color:var(--bad);font-weight:600}
 #list{overflow:auto;padding:8px 16px 50vh;position:relative}
 .row{display:grid;grid-template-columns:74px 92px 1fr 104px;gap:10px;align-items:start;padding:5px 8px;border-radius:6px;border-left:3px solid transparent;content-visibility:auto;contain-intrinsic-size:auto 36px}
-.row.reviewed{background:light-dark(#e3f3e6,#1d3527)}.row.sel{background:var(--sel)}.row.cur{border-left-color:var(--acc)}.row.playing .t{color:var(--acc);font-weight:600}.row.playing .txt{text-decoration:underline;text-decoration-color:var(--acc);text-decoration-thickness:2px;text-underline-offset:5px}
+.row.reviewed{background:light-dark(#e3f3e6,#1d3527)}.row.spk{background:light-dark(#fff3c4,#3b3315)}.row.sel{background:var(--sel)}.row.cur{border-left-color:var(--acc)}.row.playing .t{color:var(--acc);font-weight:600}.row.playing .txt{text-decoration:underline;text-decoration-color:var(--acc);text-decoration-thickness:2px;text-underline-offset:5px}
 .t{font-variant-numeric:tabular-nums;color:var(--mute);border:0;background:none;padding:2px 0;text-align:left}
 .who{font-size:14px;padding-top:1px}.who.none{color:var(--warn)}.txt{font-size:17px;white-space:pre-wrap;overflow-wrap:anywhere}
 textarea{font:inherit;font-size:17px;width:100%;color:inherit;background:var(--panel);border:1px solid var(--acc);border-radius:4px;padding:2px 6px;resize:none;field-sizing:content;min-height:34px}
 .hint{font-size:13px;color:var(--mute)}.hint b{color:var(--warn);font-weight:600}
-.st{font-size:13px;padding:1px 6px;color:var(--mute)}.st.reviewed{color:var(--ok)}.st.unsure{color:var(--warn)}.st.inprogress{color:var(--acc)}
+.st{font-size:13px;padding:1px 6px;color:var(--mute)}.st.reviewed{color:var(--ok)}.st.unsure{color:var(--warn)}.st.inprogress{color:var(--acc)}.st.speaker{color:var(--ink)}.row.spk .who::after{content:" ✓";color:var(--ok)}
 aside{border-left:1px solid var(--line);background:var(--panel);padding:12px 14px;overflow:auto}h2{font-size:14px;margin:14px 0 6px}h2:first-child{margin-top:0}
 .sp{display:grid;grid-template-columns:1fr auto;gap:4px;margin-bottom:4px}.sp>button:first-child{text-align:left}.sp small{color:var(--mute);float:right}
 kbd{font:12px ui-monospace,monospace;border:1px solid var(--line);border-radius:4px;padding:0 5px}dl{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:0;font-size:13px}dd{margin:0}
@@ -361,7 +361,7 @@ kbd{font:12px ui-monospace,monospace;border:1px solid var(--line);border-radius:
 <label>Speed <select id="rate"><option>0.5<option>0.75<option selected>1<option>1.25<option>1.5<option>2</select></label>
 <label title="Play on without pausing after each line"><input type="checkbox" id="keep"> Keep playing (<kbd>C</kbd>)</label></div>
 <div class="bar"><progress id="pg" value="0" max="1" aria-label="Lines reviewed"></progress><span id="cnt"></span>
-<label>Show <select id="flt"><option value="all">All lines<option value="unreviewed">Unreviewed<option value="inprogress">In progress<option value="unsure">Unsure<option value="nospk">No speaker<option value="low">Low confidence</select></label>
+<label>Show <select id="flt"><option value="all">All lines<option value="unreviewed">Unreviewed<option value="inprogress">In progress<option value="speaker">Speaker OK<option value="unsure">Unsure<option value="nospk">No speaker<option value="low">Low confidence</select></label>
 <input id="q" type="search" placeholder="Search text or speaker" aria-label="Search">
 <button id="nextun">Next unreviewed</button><button id="exp">Export</button><span id="save" role="status">Loading…</span></div></header>
 <main id="list"></main>
@@ -370,7 +370,7 @@ kbd{font:12px ui-monospace,monospace;border:1px solid var(--line);border-radius:
 <h2>Line</h2><div class="acts"><button data-c="split">Split</button><button data-c="merge">Merge with next</button><button data-c="insert">Insert after</button><button data-c="setstart">Start = now</button><button data-c="setend">End = now</button><button data-c="restore">Restore draft text</button><button data-c="del">Delete</button><button data-c="undo">Undo</button><button data-c="link" id="lnk" hidden>Copy link</button></div>
 <p id="msg" role="status"></p>
 <h2>Keys</h2><dl>
-<dt><kbd>Enter</kbd></dt><dd>Mark reviewed, go to next</dd><dt><kbd>E</kbd></dt><dd>Edit text (<kbd>Esc</kbd> to leave)</dd>
+<dt><kbd>Enter</kbd></dt><dd>Mark reviewed, go to next</dd><dt><kbd>S</kbd></dt><dd>Speaker is right, text not checked (yellow); go to next. Works on several selected lines</dd><dt><kbd>E</kbd></dt><dd>Edit text (<kbd>Esc</kbd> to leave)</dd>
 <dt><kbd>1</kbd>–<kbd>9</kbd></dt><dd>Set speaker; <kbd>0</kbd> clears</dd><dt><kbd>P</kbd></dt><dd>Same speaker as line above</dd>
 <dt><kbd>Space</kbd></dt><dd>Play / pause</dd><dt><kbd>C</kbd></dt><dd>Keep playing on / off</dd><dt><kbd>G</kbd></dt><dd>Select the line now playing</dd><dt><kbd>R</kbd></dt><dd>Replay line</dd><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Back / forward 2 s</dd>
 <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move; hold <kbd>Shift</kbd> to select several lines, then set their speaker</dd>
@@ -380,11 +380,13 @@ kbd{font:12px ui-monospace,monospace;border:1px solid var(--line);border-radius:
 <script>
 const $=i=>document.getElementById(i),au=$('au'),list=$('list');
 let S,rev,sel=0,anchor=0,editing=false,undo=[],els=new Map(),base,skey,app,jkey,offline=false,saving=false,timer,playing=-1,share=null,stopAt=null,renaming=null,typed;
-const LABEL={unreviewed:'Unreviewed',inprogress:'In progress',reviewed:'Reviewed',unsure:'Unsure'};
+const LABEL={unreviewed:'Unreviewed',inprogress:'In progress',speaker:'Speaker OK',reviewed:'Reviewed',unsure:'Unsure'};
 const fmt=s=>{s=Math.floor(s);return `${s/3600|0}:${String((s/60|0)%60).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`};
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 // a line that isn't approved is in progress once its text differs from the draft
-const pending=l=>({...l,status:l.text!==l.orig?'inprogress':'unreviewed'}),settle=l=>l.status==='unreviewed'||l.status==='inprogress'?pending(l):l;
+const pending=l=>({...l,status:l.text!==l.orig?'inprogress':'unreviewed'}),named=s=>!!s&&!/^(聲音[A-Z0-9]+|[(（]不確定[)）])$/.test(s),
+ // Speaker OK only holds while the line has a real name
+ settle=l=>l.status==='unreviewed'||l.status==='inprogress'||l.status==='speaker'&&!named(l.speaker)?pending(l):l;
 const cur=()=>S.lines[sel],range=()=>[Math.min(sel,anchor),Math.max(sel,anchor)];
 function match(l){const f=$('flt').value,q=$('q').value.trim();
  if(f==='nospk'?l.speaker:f==='low'?!l.low.length:f!=='all'&&l.status!==f)return false;return !q||l.text.includes(q)||l.speaker.includes(q)}
@@ -462,7 +464,7 @@ function flush(){clearTimeout(typed);const t=editing&&list.querySelector('textar
 function leave(){flush();if(editing){editing=false;render()}}
 
 function build(l){let e=els.get(l.id);if(!e){e=el('div','row');e.dataset.id=l.id;els.set(l.id,e)}
- e.classList.toggle('reviewed',l.status==='reviewed');
+ e.classList.toggle('reviewed',l.status==='reviewed');e.classList.toggle('spk',l.status==='speaker');
  const i=e._i,isCur=i===sel,ed=isCur&&editing;
  if(ed&&e._ed){e._line=l;const a=e.querySelector('textarea');if(norm(a.value)!==l.text)a.value=l.text;e.children[1].textContent=l.speaker||'No speaker';e.children[1].className='who'+(l.speaker?'':' none');stat(e.children[3],l);return e}
  e._line=l;e._cur=isCur;e._ed=ed;
@@ -480,8 +482,8 @@ function render(){const [a,b]=range(),out=[];
   e._i=i;e.classList.toggle('sel',i>=a&&i<=b);e.classList.toggle('cur',isCur);if(isCur||match(l))out.push(e)});
  let same=list.children.length===out.length;if(same)for(let i=0;i<out.length;i++)if(list.children[i]!==out[i]){same=false;break}
  if(!same){const ta=document.activeElement,keep=ta&&ta.tagName==='TEXTAREA',p=keep&&[ta.selectionStart,ta.selectionEnd],y=list.scrollTop;list.replaceChildren(...out);list.scrollTop=y;if(keep&&ta.isConnected){ta.focus({preventScroll:true});ta.setSelectionRange(...p)}}
- const n=S.lines.length,r=S.lines.filter(l=>l.status==='reviewed').length,ns=S.lines.filter(l=>!l.speaker).length,ip=S.lines.filter(l=>l.status==='inprogress').length;
- $('pg').max=n;$('pg').value=r;$('cnt').textContent=`${r} of ${n} reviewed · ${ip} in progress · ${ns} without speaker`;sideRender()}
+ const n=S.lines.length,r=S.lines.filter(l=>l.status==='reviewed').length,ns=S.lines.filter(l=>!l.speaker).length,ip=S.lines.filter(l=>l.status==='inprogress').length,ok=S.lines.filter(l=>l.status==='speaker').length;
+ $('pg').max=n;$('pg').value=r;$('cnt').textContent=`${r} of ${n} reviewed · ${ok} speaker OK · ${ip} in progress · ${ns} without speaker`;sideRender()}
 function sideRender(){const c={};S.lines.forEach(l=>c[l.speaker]=(c[l.speaker]||0)+1);
  $('sps').replaceChildren(...S.speakers.map((s,i)=>{const d=el('div','sp'),b=el('button');if(i<9)b.append(el('kbd','',i+1),' ');b.append(s,el('small','',c[s]||0));b.onclick=()=>speaker(s);
   const r=el('button','','Rename');r.setAttribute('aria-label','Rename '+s);r.onclick=()=>openForm(s);d.append(b,r);return d}))}
@@ -490,7 +492,7 @@ $('addsp').onclick=()=>openForm(null);$('spcancel').onclick=()=>$('spform').hidd
 $('spform').onsubmit=e=>{e.preventDefault();const n=$('spname').value.replace(/[：:]/g,'').trim();if(!n)return;
  const has=S.speakers.includes(n);if(has&&!renaming){say(`${n} is already in the list.`);return}
  let m='';if(renaming&&n!==renaming){m=has?`Merged ${renaming} into ${n}. Undo separates them again.`:'';
-  commit(S.lines.map(l=>l.speaker===renaming?{...l,speaker:n}:l),has?S.speakers.filter(s=>s!==renaming):S.speakers.map(s=>s===renaming?n:s))}
+  commit(S.lines.map(l=>l.speaker===renaming?settle({...l,speaker:n}):l),has?S.speakers.filter(s=>s!==renaming):S.speakers.map(s=>s===renaming?n:s))}
  else if(!renaming)commit(S.lines,[...S.speakers,n]);
  $('spform').hidden=true;$('spname').blur();say(m)};
 
@@ -499,10 +501,17 @@ function go(i,{extend=false,play=false,cue=true}={}){flush();sel=Math.max(0,Math
 function step(d,from=sel){for(let i=from+d;i>=0&&i<S.lines.length;i+=d)if(match(S.lines[i]))return i;return -1}
 function playLine(){const l=cur();au.currentTime=Math.max(0,l.start-.1);stopAt=$('keep').checked?null:l.end+.15;au.play()}
 function toggle(){if(!au.paused)return au.pause();const l=cur(),t=au.currentTime;if($('keep').checked){stopAt=null;au.play()}else if(t>=l.start-.2&&t<l.end-.05){stopAt=l.end+.15;au.play()}else playLine()}
-function speaker(s){flush();const [a,b]=range(),n=S.lines.slice();let k=0;for(let i=a;i<=b;i++)if((i===sel||match(n[i]))&&n[i].speaker!==s){n[i]={...n[i],speaker:s};k++}if(k)commit(n);say(b>a?`Set speaker on ${k} lines.`:'');show()}
+function speaker(s){flush();const [a,b]=range(),n=S.lines.slice();let k=0;for(let i=a;i<=b;i++)if((i===sel||match(n[i]))&&n[i].speaker!==s){n[i]=settle({...n[i],speaker:s});k++}if(k)commit(n);say(b>a?`Set speaker on ${k} lines.`:'');show()}
 const uid=()=>Math.max(...S.lines.map(l=>l.id))+1,r2=x=>Math.round(x*100)/100;
 const C={
  done(){flush();const n=step(1);patch(sel,{status:'reviewed'});if(n>=0)go(n,{play:!($('keep').checked&&!au.paused)});else say('No more lines in this view.')},
+ // Confirm who is speaking without approving the text. Never lowers a reviewed line, or an unsure one inside a selection.
+ speakerok(){flush();const [a,b]=range(),at=[];for(let i=a;i<=b;i++)if(i===sel||match(S.lines[i]))at.push(i);
+  const todo=at.filter(i=>!['reviewed','speaker'].includes(S.lines[i].status)&&(a===b||S.lines[i].status!=='unsure')),bad=todo.find(i=>!named(S.lines[i].speaker));
+  if(bad!==undefined)return say(`Set the speaker's name first (line at ${fmt(S.lines[bad].start)}).`);
+  const n=step(1,b);if(todo.length){const l=S.lines.slice();for(const i of todo)l[i]={...l[i],status:'speaker'};commit(l)}
+  if(n>=0)go(n,{play:!($('keep').checked&&!au.paused)});
+  say([b>a?`Speaker confirmed on ${todo.length} of ${at.length} lines.`:!todo.length&&S.lines[a].status==='reviewed'?'That line is already reviewed.':'',n<0?'No more lines in this view.':''].filter(Boolean).join(' '))},
  unsure(){flush();patch(sel,{status:cur().status==='unsure'?pending(cur()).status:'unsure'})},
  same(){if(sel>0)speaker(S.lines[sel-1].speaker)},
  split(){const t=editing&&list.querySelector('textarea');let pos=t?t.selectionStart:null;if(t&&t.value!==t.value.trimStart())pos-=t.value.length-t.value.trimStart().length;flush();const l=cur(),d=l.end-l.start;
@@ -511,7 +520,7 @@ const C={
   at=at??l.start+d*pos/l.text.length;at=r2(at);const a=S.lines.slice();
   a.splice(sel,1,pending({...l,end:at,text:l.text.slice(0,pos).trim()}),pending({...l,id:uid(),start:at,text:l.text.slice(pos).trim()}));commit(a);say('Split. Both lines need review again.');show()},
  merge(){flush();const l=cur(),m=S.lines[sel+1];if(!m)return;if(l.speaker&&m.speaker&&l.speaker!==m.speaker)return say('These lines have different speakers. Give them the same speaker first.');
-  const a=S.lines.slice();a.splice(sel,2,pending({...l,end:Math.max(l.end,m.end),text:[l.text,m.text].filter(Boolean).join(' '),orig:l.orig===m.orig?l.orig:[l.orig,m.orig].filter(Boolean).join(' '),low:[...new Set([...l.low,...m.low])],speaker:l.speaker||m.speaker}));const was=editing;editing=false;anchor=sel;commit(a);editing=was;render();say('Merged. The line needs review again.');show()},
+  const a=S.lines.slice();const both=l.status==='speaker'&&m.status==='speaker';a.splice(sel,2,(both?x=>x:pending)({...l,end:Math.max(l.end,m.end),text:[l.text,m.text].filter(Boolean).join(' '),orig:l.orig===m.orig?l.orig:[l.orig,m.orig].filter(Boolean).join(' '),low:[...new Set([...l.low,...m.low])],speaker:l.speaker||m.speaker}));const was=editing;editing=false;anchor=sel;commit(a);editing=was;render();say('Merged. The line needs review again.');show()},
  insert(){flush();const l=cur(),n=S.lines[sel+1],a=S.lines.slice();a.splice(sel+1,0,{id:uid(),start:l.end,end:r2(Math.max(l.end+.5,Math.min(l.end+2,n?n.start:l.end+2))),text:'',orig:'',speaker:'',status:'unreviewed',low:[]});commit(a);editing=true;go(sel+1)},
  setstart(){flush();const t=r2(au.currentTime);if(t>=cur().end)return say('Start must be before the end of the line.');patch(sel,{start:t})},
  setend(){flush();const t=r2(au.currentTime);if(t<=cur().start)return say('End must be after the start of the line.');patch(sel,{end:t})},
@@ -525,7 +534,7 @@ const C={
  back(){au.currentTime=Math.max(0,au.currentTime-2)},fwd(){au.currentTime+=2}};
 document.querySelectorAll('[data-c]').forEach(b=>{b.onmousedown=e=>e.preventDefault();b.onclick=()=>C[b.dataset.c]()});
 // e.code, so shortcuts work whichever input method (e.g. Zhuyin) is active
-const K={Enter:'done',KeyE:'edit',KeyP:'same',Space:'play',KeyR:'replay',ArrowLeft:'back',ArrowRight:'fwd',KeyU:'unsure',KeyX:'split',KeyM:'merge',KeyI:'insert',KeyL:'link',KeyC:'keep',KeyG:'here',BracketLeft:'setstart',BracketRight:'setend'};
+const K={Enter:'done',KeyE:'edit',KeyP:'same',Space:'play',KeyR:'replay',ArrowLeft:'back',ArrowRight:'fwd',KeyU:'unsure',KeyS:'speakerok',KeyX:'split',KeyM:'merge',KeyI:'insert',KeyL:'link',KeyC:'keep',KeyG:'here',BracketLeft:'setstart',BracketRight:'setend'};
 document.addEventListener('keydown',e=>{if(!S)return;const T=e.target,ta=T.tagName==='TEXTAREA';
  if(e.isComposing||(ta&&e.keyCode===229))return;
  if(!ta&&(T.tagName==='INPUT'&&T.type!=='checkbox'||T.tagName==='SELECT'))return;
@@ -547,7 +556,7 @@ function keepChanged(){const k=$('keep').checked;try{localStorage.keepPlaying=k?
 $('keep').onchange=e=>{keepChanged();e.target.blur()};try{$('keep').checked=!!localStorage.keepPlaying}catch{}
 $('flt').onchange=e=>{leave();e.target.blur();const i=match(cur())?sel:step(1,-1);if(i>=0)go(i);else{render();say('No lines match this view.')}};
 $('q').oninput=()=>{leave();render()};$('q').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();e.stopPropagation();e.target.blur();const i=match(cur())?sel:step(1,-1);if(i>=0)go(i);else say('No lines match this search.')}};
-$('nextun').onclick=e=>{e.target.blur();const n=S.lines.length;for(let k=1;k<=n;k++){const i=(sel+k)%n;if(S.lines[i].status==='unreviewed'){go(i);return}}say('No unreviewed lines left. Check In progress and Unsure under Show.')};
+$('nextun').onclick=e=>{e.target.blur();const n=S.lines.length;for(let k=1;k<=n;k++){const i=(sel+k)%n;if(S.lines[i].status==='unreviewed'){go(i);return}}say('No unreviewed lines left. Check In progress, Speaker OK and Unsure under Show.')};
 async function settled(){flush();clearTimeout(timer);while(saving)await new Promise(r=>setTimeout(r,50));await save();return !dirty()}
 $('exp').onclick=async e=>{e.target.blur();if(!await settled())return say('Export stopped because the latest changes are not saved.');
  try{const r=await(await fetch('/export',{method:'POST',headers:{'X-Review':'1'}})).json();if(r.error)throw Error(r.error);say(`Exported${r.open?` as a draft: ${r.open} lines still need review or a speaker`:''}. ${r.files.join('  ')}`)}catch(x){say('Export failed: '+x.message)}};

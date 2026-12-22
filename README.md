@@ -29,7 +29,7 @@ Site: https://sansword.io/nccu_fhl_home_2015/ (currently a "coming soon" page)
 | ↳ `sansword_q_a.srt` | Subtitles for the segment (timestamped) |
 | ↳ `片段- timeline` | Who speaks when within the segment |
 | `listen/` | Public read-only listening page: an audio player that can start at a linked time (`?t=1:15:57`) and shows the published transcript |
-| ↳ `transcript.json` | The published transcript: reviewed lines, plus in-progress and unsure lines marked as such |
+| ↳ `transcript.json` | The published transcript: reviewed lines, plus lines with only the speaker confirmed, in-progress and unsure lines, marked as such |
 | ↳ `draft.json` | Text and speakers that are still unreviewed; shown only around the current playback time, marked 未校對 |
 | `tools/publish.sh` | Publishes the saved review: updates and pushes the two files above |
 | `tools/review.sh` | Starts the local review tool (macOS); drafts stay in `_work/`, which git ignores |
@@ -42,6 +42,10 @@ The recording was split into 3-minute chunks (`output000.m4a`–`output053.m4a`)
 cd raw_audio_files
 ffmpeg -i ./total.m4a -map 0 -f segment -segment_time 180 -reset_timestamps 1 -c copy output%03d.m4a
 ```
+
+## Related
+
+- [政大團契，一段在校生的冒險旅程](https://medium.com/@sansword/nccu-fhl-2019-homecoming-89886f857e78) (Medium, 2019-10-27, by SansWord): written before the fellowship's 2019 「契友回娘家」 homecoming. It recalls how students first bought the house, and how, when selling it seemed the only option about thirty years later, the students at the time worked out the gift tax and proposed raising the money. An appendix quotes a proposal for a 政大基督徒團契協會.
 
 ## To do
 

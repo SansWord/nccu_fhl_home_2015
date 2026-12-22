@@ -97,6 +97,11 @@ class Server(unittest.TestCase):
         self.assertEqual(rt.Store(self.d/"t.review.json", self.d/"a.m4a", self.d/"t.json").state["lines"][0]["text"], "改")
         self.assertEqual((self.d/"t.json").read_text(), self.src)
         self.assertEqual(len(list((self.d/"history").iterdir())), 1)
+    def test_speaker_confirmed_text_unchecked(self):
+        L = [dict(l) for l in self.store.state["lines"]]; L[0].update(speaker="沈正", status="speaker")
+        self.store.save(self.store.state["rev"], L, ["沈正"])
+        self.assertEqual([(l["speaker"], l["status"]) for l in rt.official(self.store.state["lines"])["lines"]], [("沈正", "speaker")])
+        self.assertNotIn(L[0]["text"], [l["text"] for l in rt.unreviewed(self.store.state["lines"])["lines"]])
     def test_rejects_bad_and_foreign(self):
         self.assertEqual(self.req("GET", "/data", Host="evil.example")[0], 403)
         self.assertEqual(self.req("GET", "/audio", Sec_Fetch_Site="cross-site")[0], 403)

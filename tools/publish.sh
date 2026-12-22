@@ -6,7 +6,7 @@
 #   tools/publish.sh --check  only show changes
 #   tools/publish.sh --yes    publish without asking
 #
-# Reviewed, in-progress and unsure lines form the transcript (transcript.json). Unreviewed
+# Reviewed, speaker-OK, in-progress and unsure lines form the transcript (transcript.json). Unreviewed
 # lines go to draft.json; the page marks them 未校對 and shows them only around the current playback time.
 # Works whether or not the review tool is open.
 set -euo pipefail
@@ -46,7 +46,7 @@ B = json.load(open(new, encoding="utf-8"))["lines"]
 key = lambda l: (l["start"], l["end"])
 a, b = {key(l): l for l in A}, {key(l): l for l in B}
 hms = lambda t: f"{int(t // 3600)}:{int(t // 60 % 60):02}:{int(t % 60):02}"
-name = {"inprogress": " [in progress]", "unsure": " [unsure]"}
+name = {"inprogress": " [in progress]", "unsure": " [unsure]", "speaker": " [speaker OK, text not checked]"}
 show = lambda l: f"{hms(l['start'])} {l['speaker'] or '(no name)'}: {l['text']}{name.get(l.get('status'), '')}"
 added = [b[k] for k in b if k not in a]
 gone = [a[k] for k in a if k not in b]
@@ -61,7 +61,7 @@ section("New lines", [show(l) for l in added])
 section("Changed lines", [f"{show(x)}\n    -> {show(y)}" for x, y in edited])
 section("Lines REMOVED from the public page", [show(l) for l in gone])
 open_n = sum("status" in l for l in B)
-print(f"\nPublic transcript after this: {len(B)} lines ({len(B) - open_n} reviewed, {open_n} in progress or unsure).")
+print(f"\nPublic transcript after this: {len(B)} lines ({len(B) - open_n} reviewed, {open_n} speaker OK, in progress or unsure).")
 old = {json.dumps(l, sort_keys=True) for l in DA}
 DB = [json.dumps(l, sort_keys=True) for l in DB]; DA = [json.dumps(l, sort_keys=True) for l in DA]
 print(f"Unreviewed automatic text, shown only around the playback time: {len(DB)} lines" + (f", {sum(l not in old for l in DB)} new or changed." if DA != DB else "."))
