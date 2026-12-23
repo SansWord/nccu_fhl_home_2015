@@ -355,7 +355,7 @@ textarea{font:inherit;font-size:17px;width:100%;color:inherit;background:var(--p
 aside{border-left:1px solid var(--line);background:var(--panel);padding:12px 14px;overflow:auto}h2{font-size:14px;margin:14px 0 6px}h2:first-child{margin-top:0}
 .sp{display:grid;grid-template-columns:1fr auto;gap:4px;margin-bottom:4px}.sp>button:first-child{text-align:left}.sp small{color:var(--mute);float:right}
 kbd{font:12px ui-monospace,monospace;border:1px solid var(--line);border-radius:4px;padding:0 5px}dl{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:0;font-size:13px}dd{margin:0}
-.acts{display:flex;flex-wrap:wrap;gap:5px}.acts button{font-size:13px;padding:2px 8px}#msg{font-size:13px;overflow-wrap:anywhere}#empty{color:var(--mute);padding:20px}
+.tm{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;font-size:13px}.tm input{width:100%;padding:3px 6px;font-variant-numeric:tabular-nums}.acts{display:flex;flex-wrap:wrap;gap:5px}.acts button{font-size:13px;padding:2px 8px}#msg{font-size:13px;overflow-wrap:anywhere}#msg:not(:empty){position:sticky;bottom:-12px;background:var(--panel);border-top:1px solid var(--line);margin:8px -14px;padding:8px 14px}#empty{color:var(--mute);padding:20px}
 </style></head><body>
 <header><div id="warn" role="alert" hidden></div><div class="bar"><audio id="au" src="/audio" controls preload="metadata"></audio>
 <label>Speed <select id="rate"><option>0.5<option>0.75<option selected>1<option>1.25<option>1.5<option>2</select></label>
@@ -367,7 +367,7 @@ kbd{font:12px ui-monospace,monospace;border:1px solid var(--line);border-radius:
 <main id="list"></main>
 <aside><h2>Speakers</h2><div id="sps"></div><button id="addsp">Add speaker</button>
 <form id="spform" hidden><input id="spname" aria-label="Speaker name" style="width:100%;margin:6px 0"><button>Save</button> <button type="button" id="spcancel">Cancel</button></form>
-<h2>Line</h2><div class="acts"><button data-c="split">Split</button><button data-c="merge">Merge with next</button><button data-c="insert">Insert after</button><button data-c="setstart">Start = now</button><button data-c="setend">End = now</button><button data-c="restore">Restore draft text</button><button data-c="del">Delete</button><button data-c="undo">Undo</button><button data-c="link" id="lnk" hidden>Copy link</button></div>
+<h2>Line</h2><div class="tm"><label>Start <input id="tstart" autocomplete="off" spellcheck="false"></label><label>End <input id="tend" autocomplete="off" spellcheck="false"></label></div><div class="acts"><button data-c="split">Split</button><button data-c="merge">Merge with next</button><button data-c="insert">Insert after</button><button data-c="setstart">Start = now</button><button data-c="setend">End = now</button><button data-c="restore">Restore draft text</button><button data-c="del">Delete</button><button data-c="undo">Undo</button><button data-c="link" id="lnk" hidden>Copy link</button></div>
 <p id="msg" role="status"></p>
 <h2>Keys</h2><dl>
 <dt><kbd>Enter</kbd></dt><dd>Mark reviewed, go to next</dd><dt><kbd>S</kbd></dt><dd>Speaker is right, text not checked (yellow); go to next. Works on several selected lines</dd><dt><kbd>E</kbd></dt><dd>Edit text (<kbd>Esc</kbd> to leave)</dd>
@@ -375,7 +375,7 @@ kbd{font:12px ui-monospace,monospace;border:1px solid var(--line);border-radius:
 <dt><kbd>Space</kbd></dt><dd>Play / pause</dd><dt><kbd>C</kbd></dt><dd>Keep playing on / off</dd><dt><kbd>G</kbd></dt><dd>Select the line now playing</dd><dt><kbd>R</kbd></dt><dd>Replay line</dd><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Back / forward 2 s</dd>
 <dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move; hold <kbd>Shift</kbd> to select several lines, then set their speaker</dd>
 <dt><kbd>U</kbd></dt><dd>Mark unsure</dd><dt><kbd>X</kbd></dt><dd>Split at text cursor, or at playback position</dd><dt><kbd>M</kbd></dt><dd>Merge with next</dd><dt><kbd>I</kbd></dt><dd>Insert line after</dd>
-<dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Set line start / end to now</dd><dt><kbd>Delete</kbd></dt><dd>Delete line</dd><dt><kbd>L</kbd></dt><dd>Copy a public link to the selected lines</dd><dt><kbd>⌘Z</kbd></dt><dd>Undo</dd></dl>
+<dt><kbd>T</kbd></dt><dd>Type the start / end time: <kbd>Enter</kbd> saves, <kbd>Esc</kbd> cancels, <kbd>↑</kbd> <kbd>↓</kbd> change it by 0.1 s</dd><dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Set line start / end to now</dd><dt><kbd>Delete</kbd></dt><dd>Delete line</dd><dt><kbd>L</kbd></dt><dd>Copy a public link to the selected lines</dd><dt><kbd>⌘Z</kbd></dt><dd>Undo</dd></dl>
 <p class="hint">While typing, hold <kbd>Option</kbd> with any of these keys except Delete.</p></aside>
 <script>
 const $=i=>document.getElementById(i),au=$('au'),list=$('list');
@@ -468,7 +468,7 @@ function build(l){let e=els.get(l.id);if(!e){e=el('div','row');e.dataset.id=l.id
  const i=e._i,isCur=i===sel,ed=isCur&&editing;
  if(ed&&e._ed){e._line=l;const a=e.querySelector('textarea');if(norm(a.value)!==l.text)a.value=l.text;e.children[1].textContent=l.speaker||'No speaker';e.children[1].className='who'+(l.speaker?'':' none');stat(e.children[3],l);return e}
  e._line=l;e._cur=isCur;e._ed=ed;
- const t=el('button','t',fmt(l.start));t.title='Play this line';t.tabIndex=-1;
+ const t=el('button','t',fmt(l.start));t.title='Play this line; double-click to edit its time';t.tabIndex=-1;
  const w=el('div','who'+(l.speaker?'':' none'),l.speaker||'No speaker'),x=el('div','txt');
  if(ed){const a=el('textarea');a.rows=1;a.value=l.text;a.dataset.id=l.id;a.setAttribute('aria-label','Line text');x.append(a);
   a.oninput=ev=>{clearTimeout(typed);if(!ev.isComposing)typed=setTimeout(flush,1200)};a.addEventListener('compositionend',()=>{clearTimeout(typed);typed=setTimeout(flush,1200)})}
@@ -484,7 +484,8 @@ function render(){const [a,b]=range(),out=[];
  if(!same){const ta=document.activeElement,keep=ta&&ta.tagName==='TEXTAREA',p=keep&&[ta.selectionStart,ta.selectionEnd],y=list.scrollTop;list.replaceChildren(...out);list.scrollTop=y;if(keep&&ta.isConnected){ta.focus({preventScroll:true});ta.setSelectionRange(...p)}}
  const n=S.lines.length,r=S.lines.filter(l=>l.status==='reviewed').length,ns=S.lines.filter(l=>!l.speaker).length,ip=S.lines.filter(l=>l.status==='inprogress').length,ok=S.lines.filter(l=>l.status==='speaker').length;
  $('pg').max=n;$('pg').value=r;$('cnt').textContent=`${r} of ${n} reviewed · ${ok} speaker OK · ${ip} in progress · ${ns} without speaker`;sideRender()}
-function sideRender(){const c={};S.lines.forEach(l=>c[l.speaker]=(c[l.speaker]||0)+1);
+function sideRender(){for(const[f,k]of[['tstart','start'],['tend','end']])if(document.activeElement!==$(f)&&cur())$(f).value=exact(cur()[k]);
+ const c={};S.lines.forEach(l=>c[l.speaker]=(c[l.speaker]||0)+1);
  $('sps').replaceChildren(...S.speakers.map((s,i)=>{const d=el('div','sp'),b=el('button');if(i<9)b.append(el('kbd','',i+1),' ');b.append(s,el('small','',c[s]||0));b.onclick=()=>speaker(s);
   const r=el('button','','Rename');r.setAttribute('aria-label','Rename '+s);r.onclick=()=>openForm(s);d.append(b,r);return d}))}
 function openForm(s){leave();renaming=s;$('spform').hidden=false;$('spname').value=s||'';$('spname').focus()}
@@ -503,6 +504,25 @@ function playLine(){const l=cur();au.currentTime=Math.max(0,l.start-.1);stopAt=$
 function toggle(){if(!au.paused)return au.pause();const l=cur(),t=au.currentTime;if($('keep').checked){stopAt=null;au.play()}else if(t>=l.start-.2&&t<l.end-.05){stopAt=l.end+.15;au.play()}else playLine()}
 function speaker(s){flush();const [a,b]=range(),n=S.lines.slice();let k=0;for(let i=a;i<=b;i++)if((i===sel||match(n[i]))&&n[i].speaker!==s){n[i]=settle({...n[i],speaker:s});k++}if(k)commit(n);say(b>a?`Set speaker on ${k} lines.`:'');show()}
 const uid=()=>Math.max(...S.lines.map(l=>l.id))+1,r2=x=>Math.round(x*100)/100;
+const exact=s=>fmt(r2(s)+1e-6)+(r2(s)%1).toFixed(2).slice(1);
+function parseTime(v){v=v.trim().replace(/：/g,':').replace(/．/g,'.');if(!/^([0-9]+:){0,2}[0-9]+([.][0-9]*)?$/.test(v))return null;
+ const p=v.split(':').map(Number);return p.slice(1).some(x=>x>=60)?null:p.reduce((a,x)=>a*60+x,0)}
+// Change one end of a line, keep the lines in time order, and always say what happened
+function setTime(id,k,t){const i=S.lines.findIndex(l=>l.id===id),l=S.lines[i],name=k==='start'?'Start':'End';if(!l)return false;t=r2(t);
+ if(t<0||au.duration&&t>au.duration){say('That time is outside the recording.');return false}
+ if(k==='end'&&t<=l.start){say(`End must be after the start (${exact(l.start)}).`);return false}
+ if(t===l[k]){say(`${name} is already ${exact(t)}.`);return true}
+ const n={...l,[k]:t},pushed=k==='start'&&t>=l.end;if(pushed)n.end=r2(t+l.end-l.start);
+ const a=S.lines.slice(),at=cur().id;a[i]=n;const ok=(x,y)=>!x||!y||x.start<=y.start,moved=!(ok(a[i-1],n)&&ok(n,a[i+1]));if(moved)a.sort((x,y)=>x.start-y.start);
+ undo.push({lines:S.lines,speakers:S.speakers,sel});if(undo.length>300)undo.shift();S={...S,lines:a};sel=anchor=a.findIndex(x=>x.id===at);playing=-1;changed();
+ if(k==='start'&&au.paused&&at===id)au.currentTime=t;
+ say(`${name}: ${exact(l[k])} → ${exact(t)}.${pushed?` End moved too, to ${exact(n.end)}.`:''}${moved?' The line moved to its new place in the list.':''}`);show();return true}
+for(const[f,k]of[['tstart','start'],['tend','end']]){const e=$(f);
+ const put=()=>{const l=S.lines.find(l=>l.id===e._id);e.value=e._was=l?exact(l[k]):''};
+ const apply=()=>{if(e.value===e._was)return;const t=parseTime(e.value);if(t===null)say('Type a time like 1:38:31.5 or 98:31.');else setTime(e._id,k,t);put()};
+ e.onfocus=()=>{e._id=cur().id;put();e.select()};e.onblur=()=>{apply();sideRender()};
+ e.onkeydown=v=>{if(v.isComposing)return;if(v.key==='Enter'){v.preventDefault();e.blur()}else if(v.key==='Escape'){v.preventDefault();e.value=e._was;e.blur()}
+  else if(v.key==='ArrowUp'||v.key==='ArrowDown'){v.preventDefault();const t=parseTime(e.value);if(t!==null){setTime(e._id,k,t+(v.key==='ArrowUp'?.1:-.1));put()}}}}
 const C={
  done(){flush();const n=step(1);patch(sel,{status:'reviewed'});if(n>=0)go(n,{play:!($('keep').checked&&!au.paused)});else say('No more lines in this view.')},
  // Confirm who is speaking without approving the text. Never lowers a reviewed line, or an unsure one inside a selection.
@@ -522,8 +542,9 @@ const C={
  merge(){flush();const l=cur(),m=S.lines[sel+1];if(!m)return;if(l.speaker&&m.speaker&&l.speaker!==m.speaker)return say('These lines have different speakers. Give them the same speaker first.');
   const a=S.lines.slice();const both=l.status==='speaker'&&m.status==='speaker';a.splice(sel,2,(both?x=>x:pending)({...l,end:Math.max(l.end,m.end),text:[l.text,m.text].filter(Boolean).join(' '),orig:l.orig===m.orig?l.orig:[l.orig,m.orig].filter(Boolean).join(' '),low:[...new Set([...l.low,...m.low])],speaker:l.speaker||m.speaker}));const was=editing;editing=false;anchor=sel;commit(a);editing=was;render();say('Merged. The line needs review again.');show()},
  insert(){flush();const l=cur(),n=S.lines[sel+1],a=S.lines.slice();a.splice(sel+1,0,{id:uid(),start:l.end,end:r2(Math.max(l.end+.5,Math.min(l.end+2,n?n.start:l.end+2))),text:'',orig:'',speaker:'',status:'unreviewed',low:[]});commit(a);editing=true;go(sel+1)},
- setstart(){flush();const t=r2(au.currentTime);if(t>=cur().end)return say('Start must be before the end of the line.');patch(sel,{start:t})},
- setend(){flush();const t=r2(au.currentTime);if(t<=cur().start)return say('End must be after the start of the line.');patch(sel,{end:t})},
+ setstart(){flush();setTime(cur().id,'start',au.currentTime)},
+ setend(){flush();setTime(cur().id,'end',au.currentTime)},
+ time(){leave();$('tstart').focus()},
  restore(){editing=false;patch(sel,{text:cur().orig})},
  del(){if(S.lines.length<2)return;editing=false;const a=S.lines.slice();a.splice(sel,1);const at=Math.min(sel,a.length-1);undo.push({lines:S.lines,speakers:S.speakers,sel});S={...S,lines:a};sel=anchor=at;changed();say('Line deleted. Undo brings it back.');show()},
  undo(){flush();const u=undo.pop();if(!u)return say('Nothing to undo.');editing=false;S={...S,lines:u.lines,speakers:u.speakers};sel=anchor=Math.min(u.sel,S.lines.length-1);changed();show()},
@@ -534,7 +555,7 @@ const C={
  back(){au.currentTime=Math.max(0,au.currentTime-2)},fwd(){au.currentTime+=2}};
 document.querySelectorAll('[data-c]').forEach(b=>{b.onmousedown=e=>e.preventDefault();b.onclick=()=>C[b.dataset.c]()});
 // e.code, so shortcuts work whichever input method (e.g. Zhuyin) is active
-const K={Enter:'done',KeyE:'edit',KeyP:'same',Space:'play',KeyR:'replay',ArrowLeft:'back',ArrowRight:'fwd',KeyU:'unsure',KeyS:'speakerok',KeyX:'split',KeyM:'merge',KeyI:'insert',KeyL:'link',KeyC:'keep',KeyG:'here',BracketLeft:'setstart',BracketRight:'setend'};
+const K={Enter:'done',KeyE:'edit',KeyP:'same',Space:'play',KeyR:'replay',ArrowLeft:'back',ArrowRight:'fwd',KeyU:'unsure',KeyS:'speakerok',KeyT:'time',KeyX:'split',KeyM:'merge',KeyI:'insert',KeyL:'link',KeyC:'keep',KeyG:'here',BracketLeft:'setstart',BracketRight:'setend'};
 document.addEventListener('keydown',e=>{if(!S)return;const T=e.target,ta=T.tagName==='TEXTAREA';
  if(e.isComposing||(ta&&e.keyCode===229))return;
  if(!ta&&(T.tagName==='INPUT'&&T.type!=='checkbox'||T.tagName==='SELECT'))return;
@@ -550,7 +571,7 @@ list.addEventListener('click',e=>{const r=e.target.closest('.row');if(!r||e.targ
  if(e.target.classList.contains('st')){flush();editing=false;go(i);patch(i,{status:cur().status==='reviewed'?pending(cur()).status:'reviewed'});return}
  if(i!==sel)leave();go(i,{extend:e.shiftKey,play:e.target.classList.contains('t')});if(document.activeElement.tagName==='BUTTON')document.activeElement.blur()});
 list.addEventListener('mousedown',e=>{if(e.shiftKey&&e.target.tagName!=='TEXTAREA')e.preventDefault()});
-list.addEventListener('dblclick',e=>{if(e.target.closest('.txt')&&e.target.tagName!=='TEXTAREA')C.edit()});
+list.addEventListener('dblclick',e=>{if(e.target.classList.contains('t')){au.pause();C.time();return}if(e.target.closest('.txt')&&e.target.tagName!=='TEXTAREA')C.edit()});
 $('rate').onchange=e=>{au.playbackRate=+e.target.value;e.target.blur()};
 function keepChanged(){const k=$('keep').checked;try{localStorage.keepPlaying=k?'1':''}catch{}stopAt=null;if(!k&&!au.paused&&playing>=0){stopAt=S.lines[playing].end+.15;if(!editing)go(playing,{cue:false})}say(k?'Keep playing is on. Enter approves the selected line; the audio carries on.':'Playback stops after each line.')}
 $('keep').onchange=e=>{keepChanged();e.target.blur()};try{$('keep').checked=!!localStorage.keepPlaying}catch{}
